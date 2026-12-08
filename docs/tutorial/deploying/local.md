@@ -26,6 +26,8 @@ and takes a few minutes; later runs take about a minute.
   `colima start --cpu 6 --memory 16`, or Settings → Resources in Docker Desktop and
   OrbStack. A sandbox reserves its whole size, and the platform takes about 2 CPUs, so
   a VM fits roughly one conversation per CPU beyond those two: 4 at 6 CPUs, 14 at 16.
+- **Disk and inotify room** for more than a few conversations; colima's defaults run
+  out of both. See [Disk and inotify](#disk-and-inotify).
 - **A free port** for the UI, 8080 by default. Other development servers often hold it;
   `up` stops with a free one to use instead (see [Your port](#your-port)).
 - **A model provider**, one of:
@@ -143,6 +145,47 @@ scooter = {
   deployTools.env.OLLAMA_HOST = "http://host.k3d.internal:11434";
 };
 ```
+
+### Disk and inotify
+
+`up` and `status` warn when either of these runs short.
+
+**Disk.** Each conversation's `/workspace` and Nix store live on Docker's disk next to
+the images and Postgres, and they grow with use: one machine's workspaces alone
+reached 56 GB. Kubernetes starts evicting pods when the disk is about 85% full. On a
+single node that includes the platform, so everything goes `Pending` at once. colima's
+disk is 100 GiB by default. Give it 200 GiB or more if you keep many conversations.
+colima can grow a disk but not shrink it:
+
+```bash
+colima stop && colima start --disk 200
+```
+
+Docker Desktop and OrbStack set it under Settings → Resources. A sandbox that stays
+idle for `scooter.conversationController.sandboxRetentionSeconds` (28 days by
+default) is deleted with its volumes, and its conversation is kept. Set a shorter time
+to free space sooner.
+
+**inotify instances.** Every sandbox runs systemd, which holds about a dozen inotify
+instances, and they all count against the kernel's
+`fs.inotify.max_user_instances`. colima's VM leaves that at 128, enough for about
+ten sandboxes. The next one crash-loops: systemd exits 255 before it can write to the
+journal. Raise it to 8192:
+
+```bash
+colima ssh -- sudo sysctl -w fs.inotify.max_user_instances=8192
+```
+
+That lasts until `colima stop`. To keep it, add it to the profile's
+`~/.colima/default/colima.yaml`:
+
+```yaml
+provision:
+  - mode: system
+    script: sysctl -w fs.inotify.max_user_instances=8192
+```
+
+On Linux, put `fs.inotify.max_user_instances = 8192` in a file under `/etc/sysctl.d/`.
 
 ## Declare it instead
 
@@ -307,6 +350,13 @@ cluster.
   applies a new size only on `colima stop` and `colima start`; when it is declared in
   home-manager (`services.colima.profiles.default`), restate `isService` and `isActive`,
   because setting the profile replaces the module's default one.
+- **`fs.inotify.max_user_instances is 128`**, or a sandbox crash-loops with an empty
+  journal after about ten others started: raise the limit
+  (see [Disk and inotify](#disk-and-inotify)).
+- **`Docker's disk is 85% full`** or **`the node reports DiskPressure`**, or every pod
+  `Pending` or `Evicted` at once: the disk is full. Delete conversations you are done
+  with, prune unused images (`docker exec k3d-scooter-server-0 crictl rmi --prune`), or
+  grow the disk (see [Disk and inotify](#disk-and-inotify)).
 - **A pod stays `Pending` or `ImagePullBackOff`**: `scooter-local status` shows the
   pods; `scooter-local kubectl describe pod <name>` says why. Memory is the usual
   reason on a small machine.

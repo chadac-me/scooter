@@ -80,6 +80,8 @@ need_docker() {
   docker info >/dev/null 2>&1 || die "docker is installed but the daemon is not reachable; start it and retry."
 }
 
+is_colima() { docker context show 2>/dev/null | grep -q colima || command -v colima >/dev/null 2>&1; }
+
 # What a fresh platform needs: 4 CPUs and 8 GB. Docker Desktop, OrbStack and colima
 # run Docker in a VM whose default size (colima's is 2 CPUs / 2 GiB) is too small.
 check_docker_size() {
@@ -91,7 +93,7 @@ check_docker_size() {
   # 8 GB of VM memory reports a little under 8 GiB.
   if [ "$cpus" -lt 4 ] || [ "$mem_bytes" -lt $(( 7 * 1024 * 1024 * 1024 )) ]; then
     log "WARN: Docker has ${cpus} CPUs and ${mem_gib} GiB; Scooter wants at least 4 CPUs and 8 GiB, and pods stay Pending below that."
-    if docker context show 2>/dev/null | grep -q colima || command -v colima >/dev/null 2>&1; then
+    if is_colima; then
       log "      colima: colima stop && colima start --cpu 6 --memory 16"
     else
       log "      raise the VM's CPUs and memory in Docker Desktop's or OrbStack's settings."
@@ -109,6 +111,64 @@ free_port_after() {
     port_in_use "$p" || { echo "$p"; return; }
   done
   echo "<port>"
+}
+
+# --- node limits ---------------------------------------------------------------
+# Read through the k3d node: it shares the Docker VM's (or Linux host's) kernel and disk.
+
+node_container() { echo "k3d-${CLUSTER}-server-0"; }
+
+# Each sandbox's systemd holds about a dozen inotify instances. At 128 (colima's
+# default) about the eleventh sandbox's systemd exits 255 before it can log anything.
+INOTIFY_PER_SANDBOX=12
+MIN_INOTIFY_INSTANCES=1024
+
+check_inotify() {
+  local n
+  n=$(docker exec "$(node_container)" cat /proc/sys/fs/inotify/max_user_instances 2>/dev/null) || return 0
+  [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -lt "$MIN_INOTIFY_INSTANCES" ] || return 0
+  log "WARN: fs.inotify.max_user_instances is ${n}, enough for about $(( n / INOTIFY_PER_SANDBOX )) sandboxes; past that a new sandbox crash-loops with an empty journal."
+  if is_colima; then
+    log "      colima: colima ssh -- sudo sysctl -w fs.inotify.max_user_instances=8192"
+    log "      (lasts until \`colima stop\`; to keep it, add it to colima.yaml's provision: section)"
+  elif [ "$(uname -s)" = Linux ]; then
+    log "      sudo sysctl -w fs.inotify.max_user_instances=8192, and keep it in /etc/sysctl.d/"
+  else
+    log "      docker exec $(node_container) sh -c 'echo 8192 > /proc/sys/fs/inotify/max_user_instances'"
+    log "      (lasts until the Docker VM restarts)"
+  fi
+}
+
+# Workspaces, overlay stores, images and Postgres all share one disk. Kubelet evicts
+# pods below 10-15% free, and on a single node that includes the platform itself.
+MAX_DISK_PERCENT=80
+
+check_disk() {
+  local size_k avail_k pct full=false pressure=false
+  read -r size_k avail_k pct < <(docker exec "$(node_container)" df -Pk /var/lib/rancher/k3s 2>/dev/null \
+    | awk 'NR == 2 { sub(/%/, "", $5); print $2, $4, $5 }') || true
+  [[ "${pct:-}" =~ ^[0-9]+$ ]] && [ "$pct" -ge "$MAX_DISK_PERCENT" ] && full=true
+  kubectl get nodes -o jsonpath='{.items[*].status.conditions[?(@.type=="DiskPressure")].status}' 2>/dev/null \
+    | grep -q True && pressure=true
+  $full || $pressure || return 0
+  if $full; then
+    log "WARN: Docker's disk is ${pct}% full ($(( avail_k / 1048576 )) of $(( size_k / 1048576 )) GiB free); near 85% Kubernetes evicts pods, the platform's included."
+  fi
+  if $pressure; then
+    log "WARN: the node reports DiskPressure: pods are being evicted and new ones stay Pending."
+  fi
+  log "      free space: delete conversations you are done with, or prune unused images:"
+  log "      docker exec $(node_container) crictl rmi --prune"
+  if is_colima; then
+    log "      grow the disk (colima can grow it, not shrink it): colima stop && colima start --disk 200"
+  else
+    log "      or give Docker a bigger disk (Docker Desktop and OrbStack: Settings → Resources)."
+  fi
+}
+
+check_node_limits() {
+  check_inotify
+  check_disk
 }
 
 # --- cluster -----------------------------------------------------------------
@@ -643,6 +703,7 @@ cmd_up() {
   mkdir -p "$STATE"
   build_images
   cluster_up
+  check_node_limits
   import_images
   install_controller
   local provider; provider=$(current_provider)
@@ -707,6 +768,7 @@ cmd_status() {
   echo "provider: $(current_provider | grep . || echo '?')"
   echo
   kubectl -n "$NAMESPACE" get pods 2>/dev/null || echo "(platform not deployed)"
+  check_node_limits
   if [ -s "$STATE/credentials.json" ]; then
     echo
     jq -r 'to_entries[] | "credential \(.key): " + (if .value.ok then "ok (\(.value.checked))"
