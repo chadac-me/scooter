@@ -162,8 +162,8 @@ let
   } // lib.optionalAttrs (contextLimitOf id != null) { contextLimit = contextLimitOf id; }) modelIds);
   hasModels = modelIds != [ ];
 
-  # Keep in sync with BUILTIN_THEME_IDS in services/agent-host/src/theme/themes.ts.
-  uiBuiltinThemes = [ "scooter" "warm-paper-dark" ];
+  # The same list agent-host reserves (BUILTIN_THEME_IDS).
+  uiBuiltinThemes = lib.importJSON ../services/agent-host/src/theme/builtin-themes.json;
   uiDefaultTheme = let id = cfg.ui.defaultTheme; in
     if builtins.elem id uiBuiltinThemes || cfg.ui.themes ? ${id} then id
     else throw "scooter.ui.defaultTheme is \"${id}\", which is neither a built-in (${lib.concatStringsSep ", " uiBuiltinThemes}) nor a key of scooter.ui.themes (${lib.concatStringsSep ", " (lib.attrNames cfg.ui.themes)}).";

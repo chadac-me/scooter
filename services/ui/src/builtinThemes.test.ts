@@ -1,9 +1,10 @@
-/** Warm Paper Dark: complete over globals.css's `.dark`, and WCAG AA on every surface. */
+/** The built-in themes: the ids agent-host and the Nix module reserve; Warm Paper Dark complete and WCAG AA. */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { WARM_PAPER_DARK } from "./theme.js";
+import builtinThemeIds from "../../agent-host/src/theme/builtin-themes.json";
+import { BUILTIN_THEMES, WARM_PAPER_DARK } from "./theme.js";
 
 const tokens = WARM_PAPER_DARK.variants[0].tokens;
 
@@ -43,6 +44,10 @@ const TEXT = [
   "chart-4",
   "chart-5",
 ];
+
+it("ships exactly the themes agent-host and modules/platform.nix reserve", () => {
+  expect(BUILTIN_THEMES.map((t) => t.id)).toEqual(builtinThemeIds);
+});
 
 describe("Warm Paper Dark", () => {
   it("sets every token globals.css's .dark sets, so no Solarized value shows through", () => {

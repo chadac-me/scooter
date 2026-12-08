@@ -2,6 +2,8 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import builtinThemeIds from "./builtin-themes.json" with { type: "json" };
+
 export type Appearance = "light" | "dark";
 
 export interface ThemeVariant {
@@ -17,8 +19,8 @@ export interface Theme {
 
 /** The UI's own theme, and the fallback default. */
 export const BUILTIN_THEME_ID = "scooter";
-/** Themes the UI ships (services/ui/src/theme.ts); deployment themes can't shadow them. */
-export const BUILTIN_THEME_IDS: readonly string[] = [BUILTIN_THEME_ID, "warm-paper-dark"];
+/** Themes the UI ships (services/ui/src/theme.ts); deployment themes can't shadow them. modules/platform.nix reads the same file. */
+export const BUILTIN_THEME_IDS: readonly string[] = builtinThemeIds;
 
 const ID = /^[a-z][a-z0-9-]{0,63}$/;
 const TOKEN = /^[a-z][a-z0-9-]{0,63}$/;
