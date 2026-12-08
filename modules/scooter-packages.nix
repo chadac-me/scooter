@@ -110,6 +110,25 @@ in
           description = "The contrib config the broker, webhooks and sandbox images are built with.";
         };
 
+        extraContribs = mkOption {
+          type = types.listOf types.path;
+          default = [ ];
+          example = literalExpression "[ ./contribs/acme/contrib.nix ]";
+          description = ''
+            Declarations (`contrib.nix`) of contribs from outside this repo, built into
+            the broker, webhooks and sandbox images beside the shipped ones, each with
+            this deployment's own `contribs.<name>.enable`. Set by `scooter.lib.contrib`,
+            which also imports the declaration and its deployment half.
+          '';
+        };
+
+        contribModules = mkOption {
+          type = types.listOf types.raw;
+          readOnly = true;
+          internal = true;
+          description = "`deploymentModules` plus `extraContribs`, with the deployment's `enable` for each extra.";
+        };
+
         mkScooterTask = mkOption {
           type = types.raw;
           readOnly = true;
@@ -120,7 +139,7 @@ in
           type = types.raw;
           readOnly = true;
           internal = true;
-          description = "The contrib registry built from `deploymentModules`, bucketed by service.";
+          description = "The contrib registry built from `deploymentModules` and `extraContribs`, bucketed by service.";
         };
 
         sandboxPkgs = mkOption {
@@ -149,4 +168,16 @@ in
       };
     };
   };
+
+  # An extra contrib ships iff this deployment enables it, so the image eval gets
+  # the declaration and that one setting, read off the platform's own `contribs`.
+  config.scooter.config.contribModules =
+    let
+      extraNames = lib.attrNames (lib.evalModules {
+        specialArgs = { inherit lib; };
+        modules = [ ../contrib/spec.nix ] ++ cfg.extraContribs;
+      }).config.contribs;
+    in
+    cfg.deploymentModules ++ cfg.extraContribs
+    ++ [{ contribs = lib.genAttrs extraNames (n: { enable = config.contribs.${n}.enable; }); }];
 }

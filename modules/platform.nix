@@ -24,10 +24,10 @@ let
     specialArgs = { inherit lib; name = "schema"; };
     modules = [ ../contrib/submodule.nix ];
   }).options;
-  # Baseline: the registry with no deployment config.
+  # Baseline: the registry, out-of-tree contribs included, with no deployment config.
   bare = lib.evalModules {
     specialArgs = { inherit lib; };
-    modules = [ ../contrib/all-modules.nix ];
+    modules = [ ../contrib/all-modules.nix ] ++ cfg.config.extraContribs;
   };
   bareContribs = bare.config.contribs;
   # Read-only options aren't deployer-set; functions never compare equal.

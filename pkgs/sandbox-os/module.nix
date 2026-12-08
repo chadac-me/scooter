@@ -22,7 +22,7 @@ in
         sets = contribSandbox.stubSets;
         stubArgs = lib.attrsets.unionOfDisjoint stubArgs contribSandbox.stubArgs;
       };
-    stubOverlay = cfg.stubOverlayFor cfg.deploymentModules;
+    stubOverlay = cfg.stubOverlayFor cfg.contribModules;
     sandboxPkgs = lib.mkDefault (import cfg.buildPkgs.path { inherit system; overlays = [ cfg.stubOverlay ]; });
     nixStubs = {
       src = inputs.nix-stubs;
@@ -34,7 +34,8 @@ in
   scooter.images.agent-sandbox-os = {
     package = lib.mkDefault (import ./image.nix {
       inherit lib;
-      inherit (cfg) n2c nixStubs deploymentModules;
+      inherit (cfg) n2c nixStubs;
+      deploymentModules = cfg.contribModules;
       pkgs = cfg.sandboxPkgs;
     }).image;
     attr = "sandbox-os-image";
