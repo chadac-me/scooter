@@ -16,6 +16,7 @@ from scooter_lib.attachments import MAX_FILE_BYTES
 
 from . import attachments
 from .config import GitHubSettings
+from .forge import graphql_url
 from .pr_summary import fetch_pr_summary
 
 logger = logging.getLogger(__name__)
@@ -135,7 +136,7 @@ async def _review_threads(ctx: ToolContext, target: GithubTarget) -> httpx.Respo
     """The PR's review threads, over GraphQL since REST does not expose them."""
     return await ctx.upstream.request(
         "POST",
-        "graphql",
+        graphql_url(GitHubSettings().github_host),
         json={
             "query": _THREADS_QUERY,
             "variables": {"owner": target.owner, "repo": target.repo, "number": target.number},
@@ -260,7 +261,9 @@ async def github_resolve_thread(
             "Ask the reviewer or a maintainer to resolve it."
         )
     response = await ctx.upstream.request(
-        "POST", "graphql", json={"query": _RESOLVE, "variables": {"id": thread.get("id")}}
+        "POST",
+        graphql_url(GitHubSettings().github_host),
+        json={"query": _RESOLVE, "variables": {"id": thread.get("id")}},
     )
     errors = _graphql_errors(response)
     if errors:
