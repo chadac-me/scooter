@@ -95,6 +95,7 @@ in
                 throw "contribs.databricks: a workspace with forge = false cannot list apps"
               else builtins.toJSON pathOnly;
             DATABRICKS_TOKENS_DIR = "/var/run/scooter/databricks";
+            DATABRICKS_TOKENS_SECRET = config.tokensSecret;
             DATABRICKS_GRANT_MINUTES = toString (builtins.floor (config.grantHours * 60));
           };
         };
