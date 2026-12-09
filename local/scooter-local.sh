@@ -21,10 +21,11 @@ LOCAL_IMAGES="@localImages@"
 # A line per image local.build can build: its registry path in the render and its
 # scooter.images name, so a missing one names the option.
 BUILDABLE="@buildable@"
-# The macOS builder, pinned. Its /nix volume is keyed on the digest: a newer Nix fails on
-# an older one's store ("group 'nixbld' does not exist").
-NIX_IMAGE="nixos/nix:2.36.0@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470"
-NIX_VOLUME="scooter-local-nix-$(cut -c1-12 <<< "${NIX_IMAGE##*@sha256:}")"
+# The macOS builder: the flake's nixpkgs Nix. Its /nix volume is keyed on the version: a
+# newer Nix fails on an older one's store ("group 'nixbld' does not exist").
+NIX_VERSION="@nixVersion@"
+NIX_IMAGE="nixos/nix:$NIX_VERSION"
+NIX_VOLUME="scooter-local-nix-$NIX_VERSION"
 
 CLUSTER="${SCOOTER_LOCAL_CLUSTER:-scooter}"
 NAMESPACE="scooter"
@@ -464,8 +465,8 @@ check_images() {
 # Docker VM (colima, Docker Desktop) only shares $HOME with containers.
 image_tar() { local ref="$1" name="${1%:*}"; echo "$STATE/images/${name##*/}-${ref##*:}.tar"; }
 
-# Every builder volume, the unkeyed one from before the pin included.
-nix_volumes() { docker volume ls -q | grep -E '^scooter-local-nix(-[0-9a-f]+)?$' || true; }
+# Every builder volume, the unversioned one from before included.
+nix_volumes() { docker volume ls -q | grep -E '^scooter-local-nix(-[0-9a-z.]+)?$' || true; }
 
 # A Mac has no Linux builder: a nixos/nix container ($NIX_IMAGE) in the Docker VM builds
 # the exported derivations instead, keeping its /nix in a volume ($NIX_VOLUME).
@@ -502,7 +503,7 @@ build_images() {
     # shellcheck disable=SC2046
     nix-store --export $(nix-store --query --requisites "${drvs[@]}") > "$STATE/images/drvs.nar" \
       || die "exporting the images' derivations failed"
-    # Earlier pins' stores: their Nix can't share this one's.
+    # Other Nix versions' stores: their Nix can't share this one's.
     local v; for v in $(nix_volumes); do
       [ "$v" = "$NIX_VOLUME" ] || docker volume rm "$v" >/dev/null 2>&1 || true
     done

@@ -13,6 +13,7 @@ let
     "@version@" = version;
     "@flake@" = toString flake;
     "@agentSandboxVersion@" = agentSandboxVersion;
+    "@nixVersion@" = pkgs.nix.version;
     "@fixedProvider@" = fixedProvider;
     "@defaultPort@" = toString port;
     "@manifestsClaudeCode@" = toString (manifests.claude-code or "");

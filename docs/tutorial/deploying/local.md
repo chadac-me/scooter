@@ -256,10 +256,10 @@ scooter.images.agent-webhooks.local.build = true;
 
 Each gets the ref `scooter-local/<name>:<content hash>`; the other images still come
 from ghcr. On Linux your own nix builds them. On macOS, which has no Linux builder, a
-pinned `nixos/nix` container in the Docker VM does, keeping its store in a
-`scooter-local-nix-<digest>` volume; a new pin starts a new volume and `up` removes the
-old one. The first build takes several minutes, later ones only what changed; `destroy`
-removes the volume.
+`nixos/nix` container in the Docker VM does, on the flake's nixpkgs Nix version. It keeps
+its store in a `scooter-local-nix-<version>` volume; a new version starts a new volume and
+`up` removes the old one. The first build takes several minutes, later ones only what
+changed; `destroy` removes the volume.
 
 With the `claude-code` provider, `scooter.images.agent-host.local.build` builds the
 agent-host with the claude CLI in it. That CLI is unfree; choosing the provider allows
