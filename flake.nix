@@ -56,32 +56,6 @@
       # The agent-sandbox release scooter-local installs (test/support/cluster-up.sh pins the same).
       agentSandboxVersion = "v0.5.2";
 
-      # `scooter.lib.contribChecks { system; contribs = [ ./contribs/acme ]; }`: checks for
-      # contribs kept outside this repo, against this Scooter. Each is enabled and built
-      # per service as `contrib-<name>-<service>`, which runs its tests/, and
-      # `contrib-render` renders the platform with them, deployment halves included.
-      # `module` is the deployment config to render with; by default, scooter-local's.
-      contribChecks = { system, contribs, module ? { imports = [ ./local/preset.nix ]; scooter.local.provider = "anthropic"; } }:
-        let
-          l = nixpkgs.lib;
-          names = l.attrNames (l.evalModules {
-            specialArgs = { lib = l; };
-            modules = [ ./contrib/spec.nix ] ++ map (d: d + "/contrib.nix") contribs;
-          }).config.contribs;
-          platform = evalPlatformWith {
-            inherit system;
-            buildSystem = system;
-            modules = map (import ./contrib/out-of-tree.nix) contribs
-              ++ [ module { contribs = l.genAttrs names (_: { enable = l.mkForce true; }); } ];
-          };
-          built = l.getAttrs names platform.config.scooter.config.contribs.packages;
-        in
-        l.concatMapAttrs (name: l.mapAttrs' (svc: l.nameValuePair "contrib-${name}-${svc}")) built // {
-          contrib-render = nixpkgs.legacyPackages.${system}.runCommand "contrib-render.yaml" { } ''
-            cp ${platform.config.kubernetes.resultYAML} $out
-          '';
-        };
-
       # `scooter.lib.mkLocal { system; module; }`: scooter-local built for one configuration
       # on top of the local preset (local/preset.nix). The module names the provider, so
       # `up` asks for nothing but a credential. buildSystem stays x86_64-linux on every
@@ -695,15 +669,16 @@
             local-manifests = import ./local/check.nix { pkgs = hostPkgs; inherit lib; renders = localRenders; };
             # `scooter.lib.mkLocal` on the template's configuration: the declared shape builds.
             local-example = mkLocal { inherit system; module = ./local/template/scooter.nix; };
-            # examples/custom-contrib against this tree: its own checks, and its deployment.
+            # examples/custom-contrib against this tree: acme built (its tests run) and its deployment.
             example-custom-contrib =
-              let acme = ./examples/custom-contrib/contribs/acme; in
-              hostPkgs.linkFarm "example-custom-contrib" (contribChecks { inherit system; contribs = [ acme ]; } // {
-                local = mkLocal {
-                  inherit system;
-                  module = { imports = [ (import ./contrib/out-of-tree.nix acme) ./examples/custom-contrib/scooter.nix ]; };
-                };
-              });
+              let
+                module = { imports = [ (import ./examples/custom-contrib/contribs.nix self) ./examples/custom-contrib/scooter.nix ]; };
+                platform = evalPlatform { module = { imports = [ ./local/preset.nix module ]; }; };
+              in
+              hostPkgs.linkFarm "example-custom-contrib" {
+                acme-broker = platform.config.scooter.config.contribs.packages.acme.broker;
+                local = mkLocal { inherit system module; };
+              };
             # images.<name>.local.build: the broker from the cluster's own image, the rest from ghcr.
             local-image-build =
               let l = mkLocal { inherit system; module = { scooter.local.provider = "anthropic"; scooter.images.agent-broker.local.build = true; }; };
@@ -846,11 +821,6 @@
         # `system` renders the manifests; `buildSystem` (x86_64-linux) builds the images.
         lib.evalPlatform = { system, buildSystem ? "x86_64-linux", module }:
           evalPlatformWith { inherit system buildSystem; modules = [ module ]; };
-
-        # A contrib kept in your own repo, as a module for `evalPlatform` or `mkLocal`:
-        #   imports = [ (scooter.lib.contrib ./contribs/acme) ];
-        lib.contrib = import ./contrib/out-of-tree.nix;
-        lib.contribChecks = contribChecks;
 
         # kubenix modules
         kubenixModules.scooter = ./modules;

@@ -1,6 +1,6 @@
 # A deployment with a contrib of its own, kept here rather than upstream:
-#   nix build .#checks.<system>.contrib-acme-broker   # its tests, against the pinned Scooter
-#   nix run . -- up                                  # scooter-local, with acme in the broker
+#   nix flake check        # builds acme against the pinned Scooter, running its tests/
+#   nix run . -- up        # scooter-local, with acme in the broker
 {
   inputs = {
     scooter.url = "github:chadac-me/scooter";
@@ -12,16 +12,18 @@
       systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
       perSystem = { system, ... }:
         let
-          local = scooter.lib.mkLocal {
-            inherit system;
-            module = { imports = [ (scooter.lib.contrib ./contribs/acme) ./scooter.nix ]; };
+          module = { imports = [ (import ./contribs.nix scooter) ./scooter.nix ]; };
+          local = scooter.lib.mkLocal { inherit system module; };
+          # The same config, with the preset mkLocal adds, for the packages it builds.
+          platform = scooter.lib.evalPlatform {
+            inherit system; buildSystem = system;
+            module = { imports = [ "${scooter}/local/preset.nix" module ]; };
           };
         in
         {
           packages.default = local;
           packages.manifests = local.manifests.${local.provider};
-          # contrib-acme-broker (builds it and runs its tests/) and contrib-render.
-          checks = scooter.lib.contribChecks { inherit system; contribs = [ ./contribs/acme ]; };
+          checks.acme-broker = platform.config.scooter.config.contribs.packages.acme.broker;
         };
     };
 }

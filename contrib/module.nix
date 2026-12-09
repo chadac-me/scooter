@@ -6,8 +6,7 @@ in
 {
   # Built against the contrib-free services, which they in turn extend.
   scooter.config.contribs = buildPkgs.callPackage ./. {
-    inherit (cfg) mkScooterTask;
-    deploymentModules = cfg.contribModules;
+    inherit (cfg) deploymentModules mkScooterTask;
     broker = buildPkgs.scooter-broker-base;
     webhooks = buildPkgs.scooter-webhooks-base;
     scooterBrokerLib = buildPkgs.scooter-broker-lib;

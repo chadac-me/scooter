@@ -24,10 +24,10 @@ let
     specialArgs = { inherit lib; name = "schema"; };
     modules = [ ../contrib/submodule.nix ];
   }).options;
-  # Baseline: the registry, out-of-tree contribs included, with no deployment config.
+  # Baseline: the registry with no deployment config.
   bare = lib.evalModules {
     specialArgs = { inherit lib; };
-    modules = [ ../contrib/all-modules.nix ] ++ cfg.config.extraContribs;
+    modules = [ ../contrib/all-modules.nix ];
   };
   bareContribs = bare.config.contribs;
   # Read-only options aren't deployer-set; functions never compare equal.
@@ -40,7 +40,8 @@ let
   # name -> the deployment options a deployer actually set on it.
   deployerSet = n: lib.filter (f: fieldVal config.contribs n f != fieldVal bareContribs n f)
     (lib.subtractLists (specFields ++ readOnlyFields n) (lib.attrNames config.contribs.${n}));
-  unshippedConfigured = lib.filter (n: deployerSet n != [ ])
+  # Only in-tree contribs have a baseline; one a deployment imports itself is skipped.
+  unshippedConfigured = lib.filter (n: bareContribs ? ${n} && deployerSet n != [ ])
     (lib.attrNames (lib.filterAttrs (_: c: !c.enable) config.contribs));
   # A `throw` forced from the same leaf as `legacyRoot`, for the same reasons.
   shipGate = v:

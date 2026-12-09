@@ -19,9 +19,10 @@ ship one:
 - **Upstream it.** Open a PR against [chadac-me/scooter](https://github.com/chadac-me/scooter).
   Once it merges and CI publishes the images, any deployment can enable it.
 - **Keep it in your deployment.** Put it in your deployment flake, with the same layout,
-  and add it with `scooter.lib.contrib`. Your deployment then builds the images that carry
-  it (below). This is the way for a contrib that is yours alone, such as one for an
-  internal service.
+  and your deployment builds the images that carry it. This suits a contrib that is
+  yours alone, such as one for an internal service. See
+  [`examples/custom-contrib`](https://github.com/chadac-me/scooter/tree/main/examples/custom-contrib)
+  and [`contrib/README.md`](https://github.com/chadac-me/scooter/blob/main/contrib/README.md#a-contrib-outside-this-repo).
 - **Run a fork.** Add the contrib in your fork. The fork's `publish-images` workflow
   pushes images to `ghcr.io/<you>/scooter/`. Then point your deployment at the fork:
 
@@ -37,50 +38,6 @@ ship one:
 
 Upstream or in a fork, work inside the repo's dev shell (`nix develop`). See
 [`CONTRIBUTING.md`](https://github.com/chadac-me/scooter/blob/main/CONTRIBUTING.md).
-
-### In your deployment
-
-[`examples/custom-contrib`](https://github.com/chadac-me/scooter/tree/main/examples/custom-contrib)
-is a whole deployment flake with one. The contrib sits in a directory of its own, laid out
-like `contrib/acme/` in this chapter:
-
-```nix
-# flake.nix
-platform = scooter.lib.evalPlatform {
-  system = "x86_64-linux";
-  module = { imports = [ (scooter.lib.contrib ./contribs/acme) ./scooter.nix ]; };
-};
-```
-
-`scooter.lib.contrib` imports the directory's `contrib.nix`, plus its `deployment.nix` and
-`module.nix` if they exist, and builds the contrib into this deployment's broker, webhooks
-and sandbox images whenever `contribs.acme.enable` is true. It works the same in
-`scooter.lib.mkLocal`'s `module`.
-
-The published images don't carry your contrib, so build the ones it plugs into:
-
-- **scooter-local**: `scooter.images.agent-broker.local.build = true` (and `agent-webhooks`,
-  `agent-sandbox-os` for those halves); `up` builds them.
-- **A cluster**: push them to your registry. `platform.config.scooter.images.agent-broker.package`
-  is the image, with a `copyTo` runner as in
-  [Pushing to a registry other than GHCR](../deploying/custom-images.md#pushing-to-a-registry-other-than-ghcr),
-  and its tag in the rendered manifests is already its own content hash. Point
-  `scooter.images.agent-broker.ref.image` at where you push it, or set
-  `scooter.registryPrefix` if you [mirror](../deploying/custom-images.md#mirror-the-published-images)
-  the rest.
-
-For the tests, `scooter.lib.contribChecks` builds the contrib against the Scooter your
-flake pins, which runs its `tests/`, and renders the platform with it:
-
-```nix
-checks = scooter.lib.contribChecks { inherit system; contribs = [ ./contribs/acme ]; };
-```
-
-What you can rely on from outside the repo is the Python surface in `scooter_broker_lib`,
-`scooter_webhooks_lib` and `scooter_lib.settings`, the `contribs.<name>` options, and
-`scooter.lib.contrib*`. They're versioned with Scooter itself: bump your `scooter` input,
-and run the checks. A sandbox half from outside the repo has rules of its own; see
-[`contrib/README.md`](https://github.com/chadac-me/scooter/blob/main/contrib/README.md#a-sandbox-half-outside-this-repo).
 
 ## The parts of a contrib
 

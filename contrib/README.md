@@ -109,35 +109,28 @@ in only the matching module; the other is never imported in that image.
 ## A contrib outside this repo
 
 A deployment's own contrib, one that never comes here, lives in the deployment's flake
-with the same layout, and `scooter.lib.contrib <dir>` adds it to the platform eval:
+with the same layout. It goes in two places, the same two this repo's contribs do:
 
 ```nix
-scooter.lib.evalPlatform {
-  system = "x86_64-linux";
-  module = { imports = [ (scooter.lib.contrib ./contribs/acme) ./scooter.nix ]; };
+# a module in the deployment's evalPlatform / mkLocal
+{
+  # the platform eval: its options and deployment half (modules/platform.nix does
+  # this for the in-tree ones off all-modules.nix)
+  imports = [ ./contribs/acme/contrib.nix ./contribs/acme/deployment.nix ];
+  # the image builds: setting this replaces the default, so list the published set too
+  scooter.config.deploymentModules = [
+    "${scooter}/.github/deployment/config.nix"
+    ./contribs/acme/contrib.nix
+    { contribs.acme.enable = true; }
+  ];
 }
 ```
 
-That module (`contrib/out-of-tree.nix`) does what this repo does for its own contribs
-in two places. It imports `contrib.nix`, `deployment.nix` and `module.nix` into the
-platform eval, as `modules/platform.nix` and `modules/scooter-packages.nix` do off
-`all-modules.nix`. It also lists the declaration in `scooter.config.extraContribs`,
-which the broker, webhooks and sandbox image builds read beside
-`.github/deployment/config.nix`, with this deployment's `contribs.<name>.enable`.
-So the deployment builds its own images, and `enable` still decides what they carry.
-
-`scooter.lib.contribChecks { system; contribs = [ dir ]; }` gives the deployment flake
-`contrib-<name>-<service>` for each half, which is the package build that runs
-`tests/` against the pinned Scooter, and `contrib-render`. The worked example is
-`examples/custom-contrib`, and the `example-custom-contrib` check builds it here, so a
-change that breaks out-of-tree contribs fails this repo's CI. The surface they build
-on, `scooter_broker_lib`, `scooter_webhooks_lib`, `scooter_lib.settings` and the
-schema in `spec.nix`/`submodule.nix`, has no version of its own: a deployment pins
-Scooter, and a breaking change belongs in the CHANGELOG.
-
-Out of the repo, a contrib can't reach `../lib.nix`, and its `ui/*.tsx` aren't in the
-compiled UI bundle. Its UI metadata (brand row, tool cards) does reach the UI, since that
-manifest is rendered per deployment.
+The broker, webhooks and sandbox images then carry it, built by the deployment. The
+worked example is `examples/custom-contrib`, and the `example-custom-contrib` check
+builds it here, so a change that breaks this route fails this repo's CI. Out of the
+repo, a contrib can't reach `../lib.nix`, and its `ui/*.tsx` aren't in the compiled UI
+bundle; its UI metadata (brand row, tool cards) still reaches the UI.
 
 ## The contrib declaration (`contrib/<name>/contrib.nix`)
 
@@ -233,14 +226,15 @@ asserted.
 
 #### A sandbox half outside this repo
 
-A deployment can keep a contrib of its own in its own flake (see
-[A contrib outside this repo](#a-contrib-outside-this-repo)) and give it a sandbox
-half like any other:
+A deployment can declare a contrib of its own, from its own flake, through
+`deploymentModules` ([A contrib outside this repo](#a-contrib-outside-this-repo)),
+and give it a sandbox half like any other:
 
 ```nix
 # my-deployment/contribs/acme/contrib.nix
 {
   contribs.acme = {
+    enable = true;
     src = ./.;
     sandbox.module = ./sandbox.nix;
   };
