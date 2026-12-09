@@ -505,6 +505,7 @@
             contrib-gitlab-webhooks = contribs.packages.gitlab.webhooks;
             contrib-grafana = contribs.packages.grafana.broker;
             contrib-imagegen = contribs.packages.imagegen.broker;
+            contrib-jenkins = contribs.packages.jenkins.broker;
             contrib-kanban = contribs.packages.kanban.broker;
             contrib-jira = contribs.packages.jira.broker;
             contrib-jira-webhooks = contribs.packages.jira.webhooks;
@@ -739,6 +740,7 @@
             contrib-gitlab-webhooks = contribs.packages.gitlab.webhooks;
             contrib-grafana = contribs.packages.grafana.broker;
             contrib-imagegen = contribs.packages.imagegen.broker;
+            contrib-jenkins = contribs.packages.jenkins.broker;
             contrib-kanban = contribs.packages.kanban.broker;
             contrib-jira = contribs.packages.jira.broker;
             contrib-jira-webhooks = contribs.packages.jira.webhooks;
