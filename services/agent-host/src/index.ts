@@ -220,6 +220,8 @@ export interface AgentHostConfig {
   firstActivityTimeoutMs: number;
   // Sandbox cold-start budget (ms) for setup and pod waits; 0 = off.
   sandboxWaitMs: number;
+  /** How long a run whose sandbox pod won't go Ready is held before it is dropped; 0 drops it at once. */
+  sandboxHoldMs: number;
   /** Liveness probe cadence (ms) at which an active run checks the agent process is alive,
    *  force-terminating only when it has died; 0 = off. */
   livenessProbeMs: number;
@@ -274,6 +276,7 @@ export function configFromEnv(): AgentHostConfig & AgentHostConfigExtra {
     firstActivityTimeoutMs: Number(process.env.FIRST_ACTIVITY_TIMEOUT_MS ?? 60 * 1000),
     // Sandbox cold-start budget; SANDBOX_WAIT_MS=0 disables.
     sandboxWaitMs: Number(process.env.SANDBOX_WAIT_MS ?? 5 * 60 * 1000),
+    sandboxHoldMs: Number(process.env.SANDBOX_HOLD_MS ?? 2 * 60 * 60 * 1000),
     livenessProbeMs: Number(process.env.AGENT_LIVENESS_PROBE_MS ?? 30 * 1000),
     fakeSandbox,
     // The default model and the offered ids are derived from the catalog.
@@ -2654,6 +2657,7 @@ export async function main(
         const w = podWaitStatus(sandbox);
         return w && formatPodWait(w);
       },
+      ...(config.sandboxHoldMs > 0 && { waitForSandbox: (signal: AbortSignal) => holdForSandbox(sandbox, config.sandboxHoldMs, signal) }),
       config: {
         cwd,
         skillsDir: config.skillsDir,
@@ -2731,6 +2735,19 @@ export async function main(
     execByBridge.set(bridge, exec);
     return bridge;
   }
+}
+
+/** Poll in short waits so an aborted hold stops polling within a minute. */
+async function holdForSandbox(sandbox: SandboxRef, holdMs: number, signal: AbortSignal): Promise<boolean> {
+  const until = Date.now() + holdMs;
+  while (!signal.aborted && Date.now() < until) {
+    const started = Date.now();
+    const why = await waitForSandboxPod(sandbox, { timeoutMs: Math.min(60_000, until - Date.now()) });
+    if (why === undefined) return true;
+    // A lookup that errors at once must not spin.
+    if (Date.now() - started < 5_000) await new Promise((r) => setTimeout(r, 5_000));
+  }
+  return false;
 }
 
 /** A SandboxApiClient that resolves the real pod-exec client on first use, since

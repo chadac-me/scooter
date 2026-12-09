@@ -459,6 +459,8 @@ export interface BridgeDeps {
   sandboxNotReady?: () => string | undefined;
   /** The pod wait in progress, e.g. "the sandbox pod has not been Ready for 5m (…)". */
   sandboxWaiting?: () => string | undefined;
+  /** True once the sandbox pod is Ready, false if it gives up; a run held on it then re-runs. */
+  waitForSandbox?: (signal: AbortSignal) => Promise<boolean>;
   /** The ACP client, or an async factory that creates one on first start(), wrapped into a
    *  one-entry provider registry; mutually exclusive with `acpProviders`. */
   acpClient?: AcpClient | (() => Promise<AcpClient>);
@@ -626,6 +628,8 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
   const resumeInputs = new WeakSet<PromptInput>();
   // Set by stop(): abandon an in-progress backoff so a torn-down bridge doesn't keep retrying.
   let closed = false;
+  // Set while a run waits for its sandbox pod; the conversation counts as running meanwhile.
+  let sandboxHold: AbortController | undefined;
   // The provider registry: the explicit list, or a single always-eligible provider wrapping
   // `acpClient`.
   const acpProviders: readonly AcpProvider[] =
@@ -1692,6 +1696,27 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       res = await runPrompt(first, inputs, true);
       attempts++;
     }
+    if (res.retryable && notReady && deps.waitForSandbox && !closed) {
+      log.warn("holding a run until the sandbox is ready", { attempts, reason: notReady });
+      emit({
+        type: "RUN_ERROR",
+        message: `The sandbox is not ready: ${notReady}. Your message is kept and runs once the sandbox is up.`,
+        code: "sandbox_not_ready",
+      });
+      const hold = (sandboxHold = new AbortController());
+      const ready = await deps.waitForSandbox(hold.signal).catch(() => false);
+      sandboxHold = undefined;
+      if (hold.signal.aborted || closed) {
+        log.info("dropped a run held for the sandbox", { closed });
+        return { ...res, retryable: false };
+      }
+      if (ready) {
+        log.info("sandbox ready; re-running the held run");
+        res = await runPrompt(first, inputs, true);
+        attempts++;
+      }
+      notReady = res.retryable ? (deps.sandboxNotReady?.() ?? notReady) : undefined;
+    }
     if (res.retryable) {
       if (notReady) {
         log.error("run FAILED: sandbox not ready", { attempts, reason: notReady });
@@ -2094,6 +2119,10 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       // Mark the running turn cancelled, kill its active tool call, then tell the agent to
       // stop; queued prompts stay queued.
       const run = currentRun;
+      if (!run && sandboxHold) {
+        sandboxHold.abort();
+        return;
+      }
       if (run?.abortSetup) {
         if (userInitiated) emit({ type: "CANCEL_REQUESTED", threadId: run.threadId, runId: run.runId });
         run.abortSetup();
@@ -2123,7 +2152,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     queueState() {
       const head = topPriorityItem();
       return {
-        running: currentRun !== undefined,
+        running: currentRun !== undefined || sandboxHold !== undefined,
         currentRunMs: currentRun?.startedAt ? Date.now() - currentRun.startedAt : 0,
         queued: queue.length,
         maxQueuedPriority: head?.priority ?? 0,
@@ -2185,6 +2214,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
 
     async stop() {
       closed = true; // abandon any in-progress death-retry backoff
+      sandboxHold?.abort();
       clearInterruptTimer();
       // Drain the queue so a teardown neither leaks queued prompt() promises nor leaves a
       // stale QUEUE_UPDATED behind; manager.suspend() drains first to persist the items.
