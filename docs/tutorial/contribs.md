@@ -87,6 +87,32 @@ exactly which repos it can reach.
     contribs.github.commentSignature = "— ExampleBot";
     ```
 
+7. To reach another GitHub host, or one more account through a different App or
+   token, add a **profile**. A profile takes the same connection options as the root
+   (`host`, `appId`/`privateKeySecret` or `tokenSecret`, `installationId`, `owners`,
+   `forgePolicy`). `git`, `gh` and the `github_*` tools then reach every profile's
+   host. Webhooks, user accounts, `commitAs`, `commentSignature` and
+   `prNotifications` stay with the root for now.
+
+    ```bash
+    kubectl -n scooter create secret generic ghes-app-key --from-file=private-key=ghes-app.pem
+    kubectl -n scooter create secret generic oss-pat --from-literal=token=ghp_...
+    ```
+
+    ```nix
+    contribs.github.profiles = {
+      # A GitHub Enterprise Server on its own App.
+      work = { host = "github.example.com"; appId = "12"; privateKeySecret.name = "ghes-app-key"; };
+      # One more github.com org, on a personal access token.
+      oss = { host = "github.com"; owners = [ "my-oss-org" ]; tokenSecret.name = "oss-pat"; };
+    };
+    ```
+
+   When several connections share a host, each request goes to the connection
+   whose `owners` lists the account it names, else to the one with no `owners`.
+   The render fails if two of them could claim the same request. A token needs the
+   `workflow` scope to push commits that touch `.github/workflows`.
+
 ## GitLab
 
 GitLab uses a token: a personal, group or project access token with the `api` scope.

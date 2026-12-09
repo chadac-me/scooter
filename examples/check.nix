@@ -1728,6 +1728,46 @@ let
         if d == { capabilities = { }; rules = { }; unclassified = "deny"; } then [ ]
         else [ "a python contrib's permissions: ${builtins.toJSON d}" ])
     ++ shippedPermProblems;
+  # github.profiles: each profile's settings and token reach the broker, gh in the
+  # sandbox gets a placeholder for both kinds of host, and profiles that clash fail the render.
+  githubProfilesRenders = profiles: (builtins.tryEval (builtins.deepSeq
+    (contribEnvValue (deployEnv (evalPlatform {
+      module = { lib, ... }: { imports = [ ./kubenix-config.nix ]; contribs.github.profiles = lib.mkForce profiles; };
+    }).config.kubernetes.resources "agent-broker") "GITHUB_PROFILES") true)).success;
+  githubProfilesProblems =
+    let
+      secretOf = n: map (e: e.valueFrom.secretKeyRef or null) (builtins.filter (e: e.name == n) brokerEnv);
+      sandboxEnv = n: if contribCtr == null then null else contribEnvValue (contribCtr.env or [ ]) n;
+      pat = { name = "ghes-pat"; key = "token"; };
+      ghes = { host = "ghe.example.com"; tokenSecret = pat; };
+      dotcom = extra: { host = "github.com"; tokenSecret = pat; } // extra;
+    in
+    (if builtins.fromJSON (contribEnvValue brokerEnv "GITHUB_PROFILES") == {
+          work = { host = "ghe.example.com"; owners = [ ]; app_id = ""; installation_id = ""; forge_policy = ""; };
+          oss = { host = "github.com"; owners = [ "my-oss-org" ]; app_id = ""; installation_id = ""; forge_policy = ""; };
+        } then [ ]
+     else [ "broker.env.GITHUB_PROFILES is not the example's work and oss: ${contribEnvValue brokerEnv "GITHUB_PROFILES"}" ])
+    ++ (if secretOf "GITHUB_PROFILE_WORK_TOKEN" == [ pat ] && secretOf "GITHUB_PROFILE_OSS_TOKEN" == [ { name = "oss-pat"; key = "token"; } ] then [ ]
+        else [ "broker.env.GITHUB_PROFILE_{WORK,OSS}_TOKEN are not the profiles' tokens" ])
+    ++ (if sandboxEnv "GH_TOKEN" == "scooter-forge-proxy" && sandboxEnv "GH_ENTERPRISE_TOKEN" == "scooter-forge-proxy"
+          && sandboxEnv "GH_HOST" == null && sandboxEnv "SCOOTER_GH_HOSTS" == "github.com ghe.example.com" then [ ]
+        else [ "sandboxPod.extraEnv: gh lacks a placeholder for github.com or the GHES host, or SCOOTER_GH_HOSTS is wrong" ])
+    ++ (if githubProfilesRenders { a = ghes; b = dotcom { owners = [ "x" ]; }; c = dotcom { owners = [ ]; }; } then [ ]
+        else [ "github.profiles: a GHES profile and two github.com ones split by owner failed the render" ])
+    ++ (if githubProfilesRenders { a = { host = "ghe.example.com"; appId = "1"; privateKeySecret.name = "k"; }; } then [ ]
+        else [ "github.profiles: a profile on an App failed the render" ])
+    ++ builtins.concatMap ({ why, profiles }: if !(githubProfilesRenders profiles) then [ ]
+        else [ "github.profiles: ${why} should fail the render" ]) [
+      { why = "an owner the root also lists"; profiles.a = dotcom { owners = [ "My-Org" ]; }; }
+      { why = "two profiles serving every account on one host"; profiles = { a = dotcom { }; b = dotcom { }; }; }
+      { why = "an uppercase hostname"; profiles.a = ghes // { host = "GHE.example.com"; }; }
+      { why = "an uppercase profile name"; profiles.Work = ghes; }
+      { why = "a profile named default"; profiles.default = ghes; }
+      { why = "a profile with neither App nor token"; profiles.a = { host = "ghe.example.com"; }; }
+      { why = "a profile with both App and token"; profiles.a = ghes // { appId = "1"; privateKeySecret.name = "k"; }; }
+      { why = "an App key without appId"; profiles.a = { host = "ghe.example.com"; privateKeySecret.name = "k"; }; }
+    ];
+
   # databricks: apps and path-only workspaces reach the broker; a host claimed by two
   # forge workspaces, or apps on a path-only one, fails the render.
   databricksWith = ws: (evalPlatform {
@@ -2197,7 +2237,7 @@ let
               (envOf bothAgents.config.kubernetes.resources "agent-host" "GOOSE_BIN") true)).success then [ ]
         else [ "agent.command with fakeAgent should fail the render" ]);
 
-  allProblems = commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ k8sProblems ++ awsPermProblems ++ tokenproxyProblems ++ permProblems ++ databricksProblems;
+  allProblems = commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ k8sProblems ++ awsPermProblems ++ tokenproxyProblems ++ permProblems ++ databricksProblems ++ githubProfilesProblems;
 in
 if allProblems == [ ]
 then "ok: deployments = ${haveDeps}; datadog + airtable + brave + kagi + duckduckgo (three search providers, each with its own tool) + configFiles + broker config-rollout + models + scheduler + otel wired; example covers every scooter.* namespace and every shipped contrib's own options; skills gated on the contrib being built; sandbox-shaping env is agent-host-only (one provisioning entrypoint); sandbox size default guard fires on 0 and 2 defaults; the renamed root (agentSandbox.*) fails the render; contribs reach the platform eval and configuring an unshipped one fails the render; deploy-time Jobs are spec-hash named; the stateless Deployments carry PDBs and soft topology spread; a scooter.packages override reaches exactly the images that use it; agent.command sets GOOSE_BIN to a wrapper the agent-host image ships\n"
