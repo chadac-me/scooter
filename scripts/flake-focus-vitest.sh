@@ -10,6 +10,11 @@ runs="$(mktemp -d)"
 filter=()
 [[ "${FLAKE_MODE:-targeted}" == targeted ]] && filter=(-t "$FLAKE_PATTERN")
 
+# The workspace packages tests import resolve to their build output, as in `just typecheck`.
+npm -w services/claude-sdk-provider run build \
+  && npm -w @scooter/schema run build \
+  && npm -w @scooter/svcauth run build || exit 1
+
 rc=0
 for i in $(seq 1 "$FLAKE_REPEAT"); do
   echo "::group::vitest repetition $i/$FLAKE_REPEAT"
