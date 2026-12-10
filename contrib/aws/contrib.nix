@@ -5,7 +5,7 @@ let
   inherit (lib) mkOption types;
 in
 {
-  contribs.aws = {
+  contribs.aws = { config, ... }: {
     imports = [ ./lib/registry.nix ];
 
     options = {
@@ -46,8 +46,8 @@ in
     config = {
       src = ./.;
 
-      # What a grant may hold; lib/render.nix folds it per account.
-      permissions = import ./permissions.nix { inherit lib; };
+      # One capability set per account; lib/render.nix slices it per account.
+      permissions = import ./permissions.nix { inherit lib; inherit (config) accounts; };
 
       # A role approver is its members' userset.
       fga.types.aws_account.approver = [ "user" "role#member" ];
