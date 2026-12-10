@@ -88,6 +88,9 @@ const userTexts = (events: AguiEvent[]): string[] => {
   return out;
 };
 
+// The session writer may still be flushing into `root` as a test ends; retry ENOTEMPTY (#1363).
+const removeRoot = (root: string) => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
+
 describe("a prompt to a conversation that is still waking up", () => {
   it("is logged and queued before the sandbox is ready, and runs in the order sent", async () => {
     const root = mkdtempSync(join(tmpdir(), "cold-queue-"));
@@ -117,7 +120,7 @@ describe("a prompt to a conversation that is still waking up", () => {
       expect(agent.prompts.map((p) => p.match(/message [AB]/)?.[0])).toEqual(["message A", "message B"]);
       expect(userTexts(await logged(conv.id))).toEqual(["message A", "message B"]);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeRoot(root);
     }
   });
 
@@ -144,7 +147,7 @@ describe("a prompt to a conversation that is still waking up", () => {
       await vi.waitFor(() => expect(sessions.get(conv.id)?.status).toBe("running"));
       expect(agent.prompts, "a stopped message is never sent").toEqual([]);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeRoot(root);
     }
   });
 
@@ -173,7 +176,7 @@ describe("a prompt to a conversation that is still waking up", () => {
       expect(attempts, "the second send revives again").toBe(2);
       expect(userTexts(await logged(conv.id))).toEqual(["first try", "second try"]);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeRoot(root);
     }
   });
 });
@@ -207,7 +210,7 @@ describe("start() with a provisioner that knows the ref up front", () => {
       await run;
       expect(agent.prompts.some((p) => p.includes("hello"))).toBe(true);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeRoot(root);
     }
   });
 
@@ -227,7 +230,7 @@ describe("start() with a provisioner that knows the ref up front", () => {
       expect(calls).toBe(2);
       expect(agent.prompts.some((p) => p.includes("second"))).toBe(true);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeRoot(root);
     }
   });
 });
