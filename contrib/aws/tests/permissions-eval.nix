@@ -1,0 +1,72 @@
+# Eval tests for contribs.aws.permissions as accounts.json renders it.
+{ pkgs, lib }:
+
+let
+  evalWith = { defaultApprovers ? [ ], roles ? [ "admin" "security" "platform" ] }: cfg:
+    let c = (lib.evalModules {
+      specialArgs = { inherit lib; };
+      modules = [ ../../spec.nix ../contrib.nix { contribs.aws = cfg; } ];
+    }).config.contribs.aws;
+    in import ../lib/render.nix { inherit lib; } { inherit defaultApprovers roles; } c;
+  eval = evalWith { };
+  fails = cfg: !(builtins.tryEval (builtins.deepSeq (eval cfg) true)).success;
+  acct = { account_id = "1"; broker_role_arn = "arn:aws:iam::1:role/b"; enabled = true; };
+
+  r = evalWith { defaultApprovers = [ "admin@x" ]; } {
+    accounts = {
+      dev-api = acct;
+      prod-api = acct // { approvers = [ "oncall@x" ]; };
+    };
+    permissions.profile = [
+      "standard"
+      { forAccounts = [ "prod-*" ]; rules."*" = { effect = "ask"; ttl = "1h"; }; }
+      { forAccounts = [ "dev-*" ]; rules."secrets.read" = { effect = "ask"; ttl = "15m"; approvers = [ "role:security" ]; selfApprove = false; }; }
+    ];
+  };
+  p = a: r.${a}.permissions;
+  rule = a: id: (p a).rules.${id};
+
+  shipped = eval { accounts.a = acct; };
+
+  cases = {
+    "the default profile asks for everything and denies the guards" =
+      (shipped.a.permissions.rules.read).effect == "ask"
+      && shipped.a.permissions.rules."guard.iam-escalation" == "deny"
+      && (shipped.a.permissions.unclassified).effect == "ask";
+    "secrets get a shorter ttl" = (shipped.a.permissions.rules."secrets.read").ttl == 900;
+    "standard grants reads for 8h" = rule "dev-api" "read" == { effect = "allow"; ttl = 28800; };
+    "a forAccounts layer applies only where it matches" =
+      (rule "prod-api" "read").effect == "ask" && (rule "dev-api" "read").effect == "allow";
+    "rule approvers win, then the account's, then the deployment's" =
+      (rule "dev-api" "secrets.read").approvers == [ "role:security" ]
+      && (rule "prod-api" "write").approvers == [ "oncall@x" ]
+      && (rule "dev-api" "write").approvers == [ "admin@x" ];
+    "selfApprove = false is kept" = (rule "dev-api" "secrets.read").selfApprove == false;
+    "account approvers resolve for the account object" =
+      r.prod-api.approvers == [ "oncall@x" ] && r.dev-api.approvers == [ "admin@x" ];
+    "matchers render as iam only" =
+      (p "dev-api").capabilities."kms.decrypt".match == [ { iam.actions = [ "kms:Decrypt" ]; } ];
+    "every capability carries its description" =
+      lib.all (c: c ? description) (builtins.attrValues (p "dev-api").capabilities);
+    "the unclassified ask gets approvers like a rule" = (p "prod-api").unclassified.approvers == [ "oncall@x" ];
+
+    "a retired account key fails" = fails { accounts.a = acct // { ruleSets = [ "read-only" ]; }; };
+    "auto_approve_read_only fails" = fails { accounts.a = acct // { auto_approve_read_only = true; }; };
+    "defaultApprovers fails, pointing at permissions.approvers" = fails { defaultApprovers = [ "z@x" ]; accounts.a = acct; };
+    "the ruleSets option fails" = fails { ruleSets.x.y = { effect = "allow"; actions = [ "a:b" ]; }; accounts.a = acct; };
+    "an undeclared approver role fails" = fails { accounts.a = acct // { approvers = [ "role:nobody" ]; }; };
+    "an undeclared default approver role fails, though unused" = fails { accounts.a = acct // { approvers = [ "x@y" ]; }; permissions.approvers = [ "role:nobody" ]; };
+    "an empty profile fails" = fails { accounts.a = acct; permissions.profile = lib.mkForce [ ]; };
+    "a ttl longer than roleTtlHours fails" = fails { accounts.a = acct; permissions.rules.read = { effect = "allow"; ttl = "13h"; }; };
+    "approvers on allow fail" = fails { accounts.a = acct; permissions.rules.read = { effect = "allow"; approvers = [ "x" ]; }; };
+    "a non-iam matcher fails" = fails { accounts.a = acct; permissions.capabilities.x.match = [ { path = "/x"; } ]; };
+    "actions and managedPolicyArns together fail" =
+      fails { accounts.a = acct; permissions.capabilities.x.match = [ { iam = { actions = [ "a:b" ]; managedPolicyArns = [ "arn:x" ]; }; } ]; };
+    "a capability named unclassified fails" =
+      fails { accounts.a = acct; permissions.capabilities.unclassified.match = [ { iam.actions = [ "a:b" ]; } ]; };
+  };
+
+  failed = lib.attrNames (lib.filterAttrs (_: ok: !ok) cases);
+in
+if failed != [ ] then throw "contrib/aws permissions-eval failed: ${lib.concatStringsSep "; " failed}"
+else pkgs.writeText "contrib-aws-permissions-eval" ""
