@@ -55,6 +55,8 @@ scooter-aws request \
 ```
 
 Request the **least privilege** that does the job — narrow actions + resources.
+If an account guards resources by tag, a `Condition` requiring a different tag
+(`"StringEquals": {"aws:ResourceTag/team": "search"}`) keeps your request clear of it.
 A tightly-scoped request is more likely to be auto-approved or quickly approved.
 (`--managed <arn>` requests an allowlisted managed policy instead of/along with
 an inline one.)

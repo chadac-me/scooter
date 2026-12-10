@@ -198,3 +198,56 @@ def test_a_pinned_part_has_no_expiry_condition():
 def test_the_grant_lasts_as_long_as_its_longest_part():
     assert permissions.grant_expiry([part("a:b", ttl=900), part("c:d", ttl=7200)], NOW) == (True, (NOW + timedelta(hours=2)).isoformat())
     assert permissions.grant_expiry([part("a:b", live=False)], NOW) == (False, None)
+
+
+# --- overlap and tags ------------------------------------------------------
+def test_the_verdict_doesnt_depend_on_catalog_order():
+    doc = shipped("standard")
+    flipped = {**doc, "capabilities": dict(reversed(list(doc["capabilities"].items())))}
+    fwd, rev = AccountPermissions.from_json("dev", doc), AccountPermissions.from_json("dev", flipped)
+    for action in ("s3:GetObject", "secretsmanager:GetSecretValue", "s3:*", "kms:*", "ec2:Describe*", "sts:AssumeRole"):
+        a, b = verdict(fwd, action), verdict(rev, action)
+        assert (a.effect, sorted(a.capabilities), a.ttl) == (b.effect, sorted(b.capabilities), b.ttl), action
+
+
+
+
+def tagged(stmt_condition=None, action="ec2:TerminateInstances"):
+    stmt = {"Effect": "Allow", "Action": action, "Resource": "*"}
+    if stmt_condition:
+        stmt["Condition"] = stmt_condition
+    return permissions.request_parts({"Statement": [stmt]}, [])[0]
+
+
+def payments(**kw):
+    caps = {"payments.write": {"match": [{"iam": {"actions": ["*:Put*", "*:Delete*", "*:Terminate*"],
+                                                  "resourceTags": {"Team": "payments"}}}]}}
+    return perms("standard", capabilities=caps,
+                 rules={"payments.write": ask(approvers=["role:payments"], self_approve=False),
+                        "write": {"effect": "allow", "ttl": 3600}}, **kw)
+
+
+def test_a_statement_scoped_to_the_tag_touches_the_tagged_capability():
+    v = payments().decide(tagged({"StringEquals": {"aws:ResourceTag/team": "payments"}}))
+    assert (v.effect, v.capabilities) == ("ask", ("payments.write",))
+
+
+def test_a_statement_not_scoped_to_the_tag_may_reach_tagged_resources():
+    v = payments().decide(tagged())
+    assert (v.effect, v.capabilities) == ("ask", ("payments.write",))
+
+
+def test_a_statement_scoped_to_another_tag_value_is_clear_of_it():
+    v = payments().decide(tagged({"StringEquals": {"aws:ResourceTag/team": "search"}}))
+    assert (v.effect, v.capabilities) == ("allow", ("write",))
+
+
+def test_a_like_condition_must_stay_within_the_tag():
+    assert payments().decide(tagged({"StringLike": {"aws:ResourceTag/team": "pay*"}})).effect == "ask"
+    assert payments().decide(tagged({"StringLike": {"aws:ResourceTag/team": "search-*"}})).effect == "allow"
+
+
+def test_tag_scope_is_part_of_what_an_approval_carries_to():
+    a = permissions.plan(payments(), [tagged({"StringEquals": {"aws:ResourceTag/team": "payments"}})])[0][0]
+    b = permissions.plan(payments(), [tagged({"StringEquals": {"aws:ResourceTag/team": "search"}})])[0][0]
+    assert a.key() != b.key()

@@ -61,6 +61,11 @@ let
         accounts = { prod-x = acct // { profile = [ "guarded" "devread" ]; }; dev-x = acct // { profile = [ "guarded" "devread" ]; }; };
         permissions.profiles.devread = { forAccounts = [ "dev-*" ]; rules.read = "allow"; };
       }; in o.dev-x.permissions.rules.read == "allow" && o.prod-x.permissions.rules.read.effect == "ask";
+    "resource tags render with their matcher" =
+      (eval { accounts.a = acct; permissions.capabilities.pay.match = [ { iam = { actions = [ "*:Put*" ]; resourceTags.team = "payments"; }; } ]; })
+        .a.permissions.capabilities.pay.match == [ { iam = { actions = [ "*:Put*" ]; resourceTags.team = "payments"; }; } ];
+    "resource tags without actions fail" =
+      fails { accounts.a = acct; permissions.capabilities.pay.match = [ { iam = { managedPolicyArns = [ "arn:x" ]; resourceTags.team = "p"; }; } ]; };
     "an account profile naming an unknown profile fails" = fails { accounts.a = acct // { profile = [ "nope" ]; }; };
     "a retired account key fails" = fails { accounts.a = acct // { ruleSets = [ "read-only" ]; }; };
     "auto_approve_read_only fails" = fails { accounts.a = acct // { auto_approve_read_only = true; }; };

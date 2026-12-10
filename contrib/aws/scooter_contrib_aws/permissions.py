@@ -97,12 +97,27 @@ class Part:
     resource: str = ""
     arn: str = ""
     statement: int = 0
+    # The statement's aws:ResourceTag conditions: (lowercased key, allowed values).
+    tags: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     def label(self) -> str:
         return self.arn or f"{self.action} on {self.resource}"
 
     def key(self) -> tuple[str, str, str]:
         return (self.action, self.resource, self.arn)
+
+
+_TAG = "aws:resourcetag/"
+
+
+def _required_tags(stmt: dict) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """Tags every resource the statement reaches must carry; other operators constrain nothing here."""
+    out = []
+    for op in ("StringEquals", "StringLike"):
+        for k, v in ((stmt.get("Condition") or {}).get(op) or {}).items():
+            if k.lower().startswith(_TAG):
+                out.append((k[len(_TAG):].lower(), tuple(_listed(v))))
+    return tuple(out)
 
 
 def _listed(v: Any) -> list:
@@ -119,9 +134,10 @@ def request_parts(policy_document: dict | None, managed_policy_arns: Iterable[st
     for i, stmt in enumerate(statements(policy_document)):
         if stmt.get("Effect", "Allow") != "Allow":
             continue
+        tags = _required_tags(stmt)
         for a in _listed(stmt.get("Action")):
             for r in _listed(stmt.get("Resource", ["*"])):
-                parts.append(Part(action=a, resource=r, statement=i))
+                parts.append(Part(action=a, resource=r, statement=i, tags=tags))
     parts += [Part(arn=a) for a in managed_policy_arns]
     return parts
 
@@ -154,27 +170,44 @@ class Matcher:
     actions: tuple[str, ...] = ()
     resources: tuple[str, ...] = ("*",)
     arns: tuple[str, ...] = ()
+    # (lowercased key, value globs) a resource must carry to match.
+    tags: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     @classmethod
     def from_json(cls, raw: dict) -> "Matcher":
         iam = raw.get("iam") if set(raw) == {"iam"} else None
         if not isinstance(iam, dict) or bool(iam.get("actions")) == bool(iam.get("managedPolicyArns")):
             raise ValueError(f"a matcher sets iam.actions or iam.managedPolicyArns, not {raw!r}")
+        tags = iam.get("resourceTags") or {}
+        if tags and not iam.get("actions"):
+            raise ValueError(f"iam.resourceTags needs iam.actions, not {raw!r}")
         return cls(actions=tuple(iam.get("actions") or ()), resources=tuple(iam.get("resources") or ("*",)),
-                   arns=tuple(iam.get("managedPolicyArns") or ()))
+                   arns=tuple(iam.get("managedPolicyArns") or ()),
+                   tags=tuple(sorted((k.lower(), tuple(_listed(v))) for k, v in tags.items())))
 
     def overlaps(self, part: Part) -> bool:
         if part.arn:
             # ARNs are case-sensitive, unlike actions and resources.
             return any(fnmatch.fnmatchcase(part.arn, p) for p in self.arns)
         return any(action_overlaps(a, part.action) for a in self.actions) and any(
-            glob_overlaps(r.lower(), part.resource.lower()) for r in self.resources)
+            glob_overlaps(r.lower(), part.resource.lower()) for r in self.resources) and self._tags_overlap(part)
 
     def covers(self, part: Part) -> bool:
         if part.arn:
             return self.overlaps(part)
         return any(action_covers(a, part.action) for a in self.actions) and any(
-            glob_covers(r.lower(), part.resource.lower()) for r in self.resources)
+            glob_covers(r.lower(), part.resource.lower()) for r in self.resources) and self._tags_cover(part)
+
+    def _tags_overlap(self, part: Part) -> bool:
+        # A tag the part leaves open could hold anything.
+        return all(any(glob_overlaps(g, v) for g in globs for v in values)
+                   for key, globs in self.tags for k, values in part.tags if k == key)
+
+    def _tags_cover(self, part: Part) -> bool:
+        # Each tag must be required by some condition whose every value matches.
+        return all(any(k == key and all(any(glob_covers(g, v) for g in globs) for v in values)
+                       for k, values in part.tags)
+                   for key, globs in self.tags)
 
 
 @dataclass(frozen=True)
@@ -296,12 +329,14 @@ class GrantPart:
     denied: bool = False
     # A managed policy detached when its time ran out.
     ended: bool = False
+    # Part.tags, so an approval carries only to the same tag scope.
+    tags: list = field(default_factory=list)
 
     def label(self) -> str:
         return Part(self.action, self.resource, self.arn).label()
 
-    def key(self) -> tuple[str, str, str]:
-        return (self.action, self.resource, self.arn)
+    def key(self) -> tuple:
+        return (self.action, self.resource, self.arn, tuple((k, tuple(v)) for k, v in self.tags))
 
     def live(self, now: datetime) -> bool:
         return (self.live_from is not None and not self.denied and not self.ended
@@ -338,7 +373,8 @@ def plan(perms: AccountPermissions, parts: list[Part]) -> tuple[list[GrantPart],
                 description=perms.description(cid), ttl=rule.ttl, self_approve=rule.self_approve))
             o.parts.append(p.label())
         grant.append(GrantPart(action=p.action, resource=p.resource, arn=p.arn, statement=p.statement,
-                               capabilities=list(v.capabilities), ttl=v.ttl, obligations=asks))
+                               capabilities=list(v.capabilities), ttl=v.ttl, obligations=asks,
+                               tags=[[k, list(vs)] for k, vs in p.tags]))
     return grant, list(found.values()), errors
 
 

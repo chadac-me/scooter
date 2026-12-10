@@ -127,6 +127,15 @@ let
           example = [ "arn:aws:iam::aws:policy/ReadOnlyAccess" ];
           description = "AWS: managed-policy ARN globs, set instead of `actions`.";
         };
+        resourceTags = mkOption {
+          type = types.nullOr (types.attrsOf (types.either types.str (types.listOf types.str)));
+          default = null;
+          example = { team = "payments"; };
+          description = ''
+            AWS, with `actions`: resource tag globs. A statement requiring a matching
+            `aws:ResourceTag/<key>` is covered; one not requiring it may still touch them.
+          '';
+        };
       };
     };
   };
@@ -284,7 +293,7 @@ rec {
           (if builtins.elem "iam" set then throw "${where}.capabilities.${id}: iam matchers are for contribs that hand out grants (AWS)" else prune m)
         else if set != [ "iam" ] then throw "${where}.capabilities.${id}: a grant matcher sets only `iam`"
         else if (iam ? actions) == (iam ? managedPolicyArns) then throw "${where}.capabilities.${id}: set exactly one of iam.actions and iam.managedPolicyArns"
-        else if iam ? resources && !(iam ? actions) then throw "${where}.capabilities.${id}: iam.resources needs iam.actions"
+        else if (iam ? resources || iam ? resourceTags) && !(iam ? actions) then throw "${where}.capabilities.${id}: iam.resources and iam.resourceTags need iam.actions"
         else prune m;
       checkCapability = id: c:
         if grants && c.tools != [ ] then throw "${where}.capabilities.${id}: tools are for providers checked per request, not grants"

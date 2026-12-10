@@ -271,7 +271,7 @@ class PermissionService:
 
     async def _carry_over(self, req: PermissionRequest, parts: list[GrantPart], now: datetime) -> None:
         """Keep a replaced grant's still-live approved parts live."""
-        live: dict[tuple[str, str, str], GrantPart] = {}
+        live: dict[tuple, GrantPart] = {}
         for sib in await self._siblings(req):
             if sib.status == RequestStatus.ACTIVE:
                 for p in map(GrantPart.from_json, sib.parts or []):
