@@ -91,7 +91,7 @@ let
       (eval { accounts.a = acct; permissions.profile = [ "standard" ]; permissions.rules."a.write".priority = -1; }).a.permissions.rules."a.write"
         == { effect = "ask"; ttl = 3600; priority = -1; };
     "a top-level effect drops the profile's fields it has no use for" =
-      (eval { accounts.a = acct; permissions.rules."a.secrets.read" = "deny"; }).a.permissions.rules."a.secrets.read" == "deny";
+      (eval { accounts.a = acct; permissions.rules."a.secrets.read" = "deny"; }).a.permissions.rules."a.secrets.read" == { effect = "deny"; priority = 50; };
     "a top-level rule with no effect and no profile rule fails" =
       fails { accounts.a = acct; permissions.profile = [ "standard" ]; permissions.capabilities.x.match = [ { iam.actions = [ "a:b" ]; } ]; permissions.rules.x.priority = 10; };
     "a profile rule without an effect fails" =
@@ -103,6 +103,26 @@ let
         .a.permissions.rules."a.write".priority == 2;
     "a capability named unclassified fails" =
       fails { accounts.a = acct; permissions.capabilities.unclassified.match = [ { iam.actions = [ "a:b" ]; } ]; };
+    "secret reads rank above a read carve-out" =
+      (shipped.a.permissions.rules."a.secrets.read").priority == 50
+      && (shipped.a.permissions.rules."a.kms.decrypt").priority == 50;
+    "a catalog entry is named for the accounts it lists" =
+      let c = eval {
+        accounts = { dev = acct; prod = acct; };
+        permissions.catalog."reports.upload" = {
+          description = "Upload reports"; actions = [ "s3:PutObject" ];
+          resources = [ "arn:aws:s3:::r/*" ]; accounts = [ "prod" ];
+        };
+        permissions.rules."prod.reports.upload" = { effect = "allow"; ttl = "1h"; priority = 10; };
+      }; in
+      c.prod.permissions.capabilities."prod.reports.upload".match == [
+        { iam = { account = "prod"; actions = [ "s3:PutObject" ]; resources = [ "arn:aws:s3:::r/*" ]; }; }
+      ]
+      && !(c.dev.permissions.capabilities ? "dev.reports.upload");
+    "catalog actions add to a shipped entry" =
+      builtins.elem "acme:Peek*"
+        (builtins.head (eval { accounts.a = acct; permissions.catalog.read.actions = [ "acme:Peek*" ]; })
+          .a.permissions.capabilities."a.read".match).iam.actions;
   };
 
   failed = lib.attrNames (lib.filterAttrs (_: ok: !ok) cases);

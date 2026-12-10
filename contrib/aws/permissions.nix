@@ -1,13 +1,13 @@
-# AWS's capabilities, one set per account, and its shipped profiles.
-{ lib, accounts }:
+# AWS's shipped catalog, its capabilities per account, and its profiles.
+{ lib, accounts, catalog }:
 
 let
   clib = import ../lib.nix { inherit lib; };
+  perms = import ../permissions.nix { inherit lib; };
   layer = clib.permissionLayer;
   verbs = vs: map (v: "*:${v}*") vs;
 
-  # Each capability's description and IAM actions, before naming it per account.
-  catalog = {
+  shipped = {
     "read" = {
       description = "Describe, list and read resources";
       actions = verbs [
@@ -64,16 +64,23 @@ let
 
   forAccount = a: lib.mapAttrs' (cap: c: lib.nameValuePair "${a}.${cap}" {
     description = "${c.description} in ${a}.";
-    match = [ { iam = { account = a; inherit (c) actions; }; } ];
-  }) catalog;
+    match = [ { iam = { account = a; inherit (c) actions resources; }; } ];
+  }) (lib.filterAttrs (_: c: lib.any (g: perms.globMatches g a) c.accounts) catalog);
 
   # Denies above any carve-out, by convention.
   guards = clib.pinned 1000 { "*.guard.*" = "deny"; };
+  # Above a read carve-out, which covers secret reads too.
+  secrets = {
+    "*.secrets.read" = { effect = "ask"; ttl = "15m"; priority = 50; };
+    "*.kms.decrypt" = { effect = "ask"; ttl = "15m"; priority = 50; };
+  };
   # With no accounts, glob rules match nothing and fail the render.
   any = accounts != { };
 in
 {
   mode = "grant";
+
+  catalog = shipped;
 
   capabilities = lib.concatMapAttrs (a: _: forAccount a) accounts;
 
@@ -82,9 +89,7 @@ in
     guarded = layer {
       rules = guards // {
         "*" = { effect = "ask"; ttl = "1h"; };
-        "*.secrets.read" = { effect = "ask"; ttl = "15m"; };
-        "*.kms.decrypt" = { effect = "ask"; ttl = "15m"; };
-      };
+      } // secrets;
       unclassified = "ask";
     };
     # Reads at once; writes and secrets need a person.
@@ -92,9 +97,7 @@ in
       rules = guards // {
         "*.read" = { effect = "allow"; ttl = "8h"; };
         "*.write" = { effect = "ask"; ttl = "1h"; };
-        "*.secrets.read" = { effect = "ask"; ttl = "15m"; };
-        "*.kms.decrypt" = { effect = "ask"; ttl = "15m"; };
-      };
+      } // secrets;
       unclassified = "ask";
     };
     # A mixin: nothing but reads.

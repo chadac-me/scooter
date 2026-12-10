@@ -242,6 +242,22 @@ contribs.aws.permissions.rules = {
 };
 ```
 
+`permissions.catalog` adds capabilities of your own, named per account the same
+way, so you can carve out something narrower than `write`:
+
+```nix
+contribs.aws.permissions = {
+  catalog."reports.upload" = {
+    description = "Upload reports";
+    actions = [ "s3:PutObject" ];
+    resources = [ "arn:aws:s3:::acme-reports/*" ];
+    accounts = [ "prod-*" ];
+  };
+  # Above write's ask, so uploads to that bucket go through at once.
+  rules."prod-api.reports.upload" = { effect = "allow"; ttl = "1h"; priority = 10; };
+};
+```
+
 The [`accounts` option](../reference/options/index.md) documents every per-account
 field, including `allowed_policy` (the ceiling on what can ever be granted) and
 `approvers` (who answers this account's asks).

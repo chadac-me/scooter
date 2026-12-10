@@ -27,7 +27,7 @@ let
         description = ''
           A request fully covered by a capability drops every capability it touches with a
           lower priority, whatever their effect. `null` is 0. Shipped `read-only` denies sit
-          at 100 and AWS's guards at 1000.
+          at 100, AWS's secret reads at 50 and its guards at 1000.
         '';
       };
       via = mkOption {

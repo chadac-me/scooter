@@ -342,6 +342,13 @@ def test_a_carve_out_lifts_a_deny_below_it():
     assert verdict(p, "s3:PutObject", "arn:aws:s3:::other/x").effect == "deny"
 
 
+def test_a_read_carve_out_leaves_secret_reads_asking():
+    p = perms("guarded", rules={"dev.read": {"effect": "allow", "ttl": 28800, "priority": 10}})
+    assert verdict(p, "s3:GetObject").effect == "allow"
+    v = verdict(p, "secretsmanager:GetSecretValue")
+    assert (v.effect, v.capabilities, v.outranked) == ("ask", ("dev.secrets.read",), ("dev.read",))
+
+
 def test_read_only_denies_hold_unless_the_carve_out_outranks_them():
     assert verdict(carve_out("standard+read-only"), "s3:PutObject", "arn:aws:s3:::acme-reports/x").effect == "deny"
     assert verdict(carve_out("standard+read-only", 200), "s3:PutObject", "arn:aws:s3:::acme-reports/x").effect == "allow"

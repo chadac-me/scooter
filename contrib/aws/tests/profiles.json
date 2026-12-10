@@ -205,6 +205,7 @@
       },
       "dev.kms.decrypt": {
         "effect": "ask",
+        "priority": 50,
         "ttl": 900
       },
       "dev.read": {
@@ -213,6 +214,7 @@
       },
       "dev.secrets.read": {
         "effect": "ask",
+        "priority": 50,
         "ttl": 900
       },
       "dev.write": {
@@ -430,6 +432,7 @@
       },
       "dev.kms.decrypt": {
         "effect": "ask",
+        "priority": 50,
         "ttl": 900
       },
       "dev.read": {
@@ -438,6 +441,7 @@
       },
       "dev.secrets.read": {
         "effect": "ask",
+        "priority": 50,
         "ttl": 900
       },
       "dev.write": {
