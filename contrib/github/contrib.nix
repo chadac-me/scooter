@@ -49,17 +49,6 @@ let
       '';
     });
 
-    forgePolicy = lib.mkOption {
-      type = lib.types.str;
-      default = "";
-      example = "my_scooter_policies.github:policy";
-      description = ''
-        A `module:attr` naming a ForgePolicy (scooter_broker_lib.forge) the broker
-        checks on every GitHub request it makes for an agent: git push/fetch through
-        the forge proxy, `gh`, the http-proxy and the agent tools. The module must be
-        importable by the broker. Empty (the default) allows everything the App allows.
-      '';
-    };
 
     privateKeySecret = clib.mkSecretOption {
       key = "private-key";
@@ -98,13 +87,15 @@ let
       clash = h:
         let cs = onHost h; owned = lib.concatMap (c: lower c.owners) cs; in
         lib.length (lib.filter (c: c.owners == [ ]) cs) > 1 || lib.length (lib.unique owned) != lib.length owned;
-      bad = lib.filter (n: builtins.match "[a-z0-9]([a-z0-9-]*[a-z0-9])?" n == null || n == "default") names;
+      # A profile named like a capability area (`pulls`) would collide with the root's ids.
+      areas = map (id: builtins.head (lib.splitString "." id)) (lib.attrNames (import ./permissions.nix { inherit lib; }).capabilities);
+      bad = lib.filter (n: builtins.match "[a-z0-9]([a-z0-9-]*[a-z0-9])?" n == null || n == "default" || builtins.elem n areas) names;
       badHost = lib.filter (n: builtins.match "[a-z0-9.-]+" cfg.profiles.${n}.host == null) names;
       noAuth = lib.filter (n: let p = cfg.profiles.${n}; in
         (p.tokenSecret == null) == (p.privateKeySecret == null) || (p.privateKeySecret != null && p.appId == "")) names;
       clashing = lib.filter clash (lib.unique (map (c: c.host) all));
     in
-    if bad != [ ] then throw "contribs.github.profiles: name profiles in lowercase letters, digits and -, not `default` (${lib.concatStringsSep ", " bad})"
+    if bad != [ ] then throw "contribs.github.profiles: name profiles in lowercase letters, digits and -, not `default` or a permissions area like `pulls` (${lib.concatStringsSep ", " bad})"
     else if badHost != [ ] then throw "contribs.github.profiles: `host` is a lowercase hostname, e.g. github.example.com (${lib.concatStringsSep ", " badHost})"
     else if noAuth != [ ] then throw "contribs.github.profiles: set appId + privateKeySecret (a GitHub App) or tokenSecret, not both (${lib.concatStringsSep ", " noAuth})"
     else if clashing != [ ] then throw "contribs.github.profiles: connections on ${lib.concatStringsSep ", " clashing} need disjoint `owners`, with at most one leaving it empty"
@@ -112,12 +103,24 @@ let
       inherit (p) host owners;
       app_id = p.appId;
       installation_id = p.installationId;
-      forge_policy = p.forgePolicy;
     }) cfg.profiles);
 in
 {
   contribs.github = { config, ... }: {
     options = connectionOptions { root = true; } // {
+      forgePolicy = lib.mkOption {
+        type = lib.types.str;
+        default = "";
+        example = "my_scooter_policies.github:policy";
+        description = ''
+          A `module:attr` naming a ForgePolicy (scooter_broker_lib.forge) the broker
+          checks on every GitHub request it makes for an agent: git push/fetch through
+          the forge proxy, `gh`, the http-proxy and the agent tools. The module must be
+          importable by the broker. Empty (the default) allows everything the App allows.
+          It checks every connection's requests; `permissions` can tell them apart.
+        '';
+      };
+
       profiles = lib.mkOption {
         type = lib.types.attrsOf (lib.types.submodule {
           options = connectionOptions { root = false; };
@@ -136,7 +139,8 @@ in
           hostname) through its own App or token. `git`, `gh`, the API and the
           `github_*` tools reach every profile's host. On a host several connections
           serve, a request goes to the one whose `owners` lists the account it names,
-          else to the one with no `owners`. Webhooks, user auth, `commitAs`,
+          else to the one with no `owners`. `permissions` has a copy of every
+          capability per profile, as `<profile>.<capability>`. Webhooks, user auth, `commitAs`,
           `commentSignature` and `prNotifications` stay with the root.
         '';
       };
@@ -265,7 +269,7 @@ in
           // lib.optionalAttrs (p.tokenSecret != null) { ${profileEnv n "TOKEN"} = p.tokenSecret; }) config.profiles;
       };
       # Opt in with `contribs.github.permissions.profile`; forgePolicy still applies.
-      permissions = import ./permissions.nix { inherit lib; };
+      permissions = import ./permissions.nix { inherit lib; inherit (config) host profiles; };
       services.webhooks = {
         enable = true;
         pythonDeps = ps: [ ps.pyjwt ps.cryptography ];

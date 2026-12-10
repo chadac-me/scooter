@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from scooter_broker_lib.forge import ALLOW_ALL, Decision, ForgePolicy, ForgeRequest
+from scooter_broker_lib.forge import ForgeRequest
 from scooter_broker_lib.types import Credential, CredentialSource, Identity
 
 from .config import Connection
@@ -16,7 +16,6 @@ from .github_app import request_owner
 class Route:
     connection: Connection
     source: CredentialSource
-    policy: ForgePolicy = field(default_factory=lambda: ALLOW_ALL)
     hosts: frozenset[str] = field(init=False)
 
     def __post_init__(self) -> None:
@@ -47,13 +46,3 @@ class Connections(CredentialSource):
     async def get(self, identity: Identity, request: ForgeRequest | None = None) -> Credential:
         return await self.pick(request).source.get(identity, request)
 
-
-@dataclass
-class ConnectionPolicy:
-    """Each request checked by its own connection's forgePolicy."""
-
-    connections: Connections
-    name: str = "github-connections"
-
-    async def check(self, request: ForgeRequest) -> Decision:
-        return await self.connections.pick(request).policy.check(request)

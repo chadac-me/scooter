@@ -89,10 +89,10 @@ exactly which repos it can reach.
 
 7. To reach another GitHub host, or one more account through a different App or
    token, add a **profile**. A profile takes the same connection options as the root
-   (`host`, `appId`/`privateKeySecret` or `tokenSecret`, `installationId`, `owners`,
-   `forgePolicy`). `git`, `gh` and the `github_*` tools then reach every profile's
-   host. Webhooks, user accounts, `commitAs`, `commentSignature` and
-   `prNotifications` stay with the root for now.
+   (`host`, `appId`/`privateKeySecret` or `tokenSecret`, `installationId`, `owners`).
+   `git`, `gh` and the `github_*` tools then reach every profile's host. Webhooks,
+   user accounts, `commitAs`, `commentSignature` and `prNotifications` stay with the
+   root for now.
 
     ```bash
     kubectl -n scooter create secret generic ghes-app-key --from-file=private-key=ghes-app.pem
@@ -107,6 +107,21 @@ exactly which repos it can reach.
       oss = { host = "github.com"; owners = [ "my-oss-org" ]; tokenSecret.name = "oss-pat"; };
     };
     ```
+
+    `contribs.github.permissions` has each capability once per connection: the root's
+    as `pulls.write`, profile `work`'s as `work.pulls.write`, matched on that
+    connection's host. The shipped `standard` and `read-only` layers cover them all,
+    and a rule can single one connection out:
+
+    ```nix
+    contribs.github.permissions = {
+      profile = [ "standard" ];
+      rules."work.*.write" = { effect = "ask"; ttl = "1h"; };  # writes on GHES need a person
+    };
+    ```
+
+    Connections that share a host (split by `owners`) match the same requests, so
+    the strictest of their rules applies to both.
 
    When several connections share a host, each request goes to the connection
    whose `owners` lists the account it names, else to the one with no `owners`.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -11,11 +12,14 @@ import pytest
 
 from scooter_broker_lib.forge import Decision, find_forge_hosts
 from scooter_broker_lib.forge.policy import ForgeRequest
+from scooter_broker_lib.permission_tables import request
+from scooter_broker_lib.permissions import Permissions
 from scooter_broker_lib.mcp import ToolContext, gate_for
 from scooter_broker_lib.types import Identity, Provider
 from scooter_contrib_github import broker_provider
 from scooter_contrib_github import mcp_tools as tools
 from scooter_contrib_github.broker_provider import github
+from scooter_contrib_github.forge import GitHubDialect
 from scooter_contrib_github.github_app import GitHubAppSource
 
 IDENT = Identity(conversation_id="c", namespace="ns", service_account="sa")
@@ -108,18 +112,73 @@ def test_a_profile_without_a_key_or_token_is_left_out(two_hosts):
     assert not hasattr(github().credential, "pick")
 
 
-async def test_each_connection_checks_its_own_forge_policy(two_hosts, monkeypatch):
+async def test_the_root_forge_policy_checks_every_connection(two_hosts, monkeypatch):
     @dataclass
     class Deny:
         async def check(self, request):
-            return Decision.deny("work is read-only")
+            return Decision.deny("read-only")
 
     real = broker_provider.load_policy
     monkeypatch.setattr(broker_provider, "load_policy", lambda spec: Deny() if spec == "x:deny" else real(spec))
-    _profiles(monkeypatch, work={"host": GHES, "forge_policy": "x:deny"})
+    monkeypatch.setenv("GITHUB_FORGE_POLICY", "x:deny")
     policy = github().forge_policy
     assert (await policy.check(_req(GHES))).allowed is False
-    assert (await policy.check(_req("api.github.com"))).allowed is True
+    assert (await policy.check(_req("api.github.com"))).allowed is False
+
+
+# --- permissions: one catalog per connection ------------------------------------
+
+# contribs.github.permissions with a `work` profile on GHES, per shipped stack (examples/check.nix keeps it current).
+CATALOG = {
+    name: Permissions.from_json("github", doc)
+    for name, doc in json.loads((Path(__file__).parent / "profiles-catalog.json").read_text()).items()
+}
+D = GitHubDialect()
+
+
+def _dotcom(method: str, path: str, **kw):
+    return request(method, f"https://api.github.com{path}", dialect=D, **kw)
+
+
+def _ghes(method: str, path: str, **kw):
+    return request(method, f"https://{GHES}{path}", dialect=D, git=True, api_prefixes=("/api/",), **kw)
+
+
+@pytest.mark.parametrize(
+    ("req", "caps"),
+    [
+        (_dotcom("POST", "/repos/o/r/pulls"), ["pulls.write"]),
+        (_ghes("POST", "/api/v3/repos/o/r/pulls"), ["work.pulls.write"]),
+        (_ghes("PUT", "/api/v3/repos/o/r/pulls/3/merge"), ["work.pulls.merge", "work.pulls.write"]),
+        (_ghes("POST", "/api/graphql", graphql=("mutation", "mergePullRequest")), ["work.pulls.merge"]),
+        (request("POST", "https://github.com/o/r.git/git-receive-pack", dialect=D, git=True, pushes=("refs/heads/x",)),
+         ["code.push"]),
+    ],
+)
+def test_a_request_is_classified_by_its_connection(req, caps):
+    assert sorted(CATALOG["standard"].classify(req) or ()) == caps
+
+
+@pytest.mark.parametrize(
+    ("req", "standard", "read_only"),
+    [
+        (_ghes("GET", "/api/v3/repos/o/r/pulls/3"), "allow", "allow"),
+        (_ghes("POST", "/api/v3/repos/o/r/issues/3/comments"), "allow", "deny"),
+        (_ghes("PATCH", "/api/v3/repos/o/r"), "deny", "deny"),
+        (_ghes("POST", "/api/v3/orgs/acme/teams"), "deny", "deny"),
+        (request("POST", f"https://{GHES}/o/r.git/git-receive-pack", dialect=D, git=True, pushes=("refs/heads/main",)),
+         "deny", "deny"),
+        (_dotcom("POST", "/repos/o/r/issues/3/comments"), "allow", "deny"),
+    ],
+)
+def test_the_shipped_layers_reach_each_profile(req, standard, read_only):
+    assert CATALOG["standard"].effect(req).effect == standard
+    assert CATALOG["standard+read-only"].effect(req).effect == read_only
+
+
+def test_tools_stay_on_the_root_capabilities():
+    tooled = {c.id for c in CATALOG["standard"].capabilities if c.tools}
+    assert tooled and not any(c.startswith("work.") for c in tooled)
 
 
 # --- the tools --------------------------------------------------------------------

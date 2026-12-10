@@ -20,7 +20,7 @@ from scooter_broker_lib.transports.mcp_tools import McpTools
 from .config import Connection, GitHubSettings
 from .forge import GitHubDialect, api_base, forge_hosts
 from .github_app import GitHubAppSource
-from .connections import ConnectionPolicy, Connections, Route
+from .connections import Connections, Route
 from .mcp_tools import github_mcp_server
 from . import user_auth
 
@@ -69,10 +69,10 @@ def github(ctx: BrokerContext | None = None) -> Provider:
     if auth is not None:
         credential = UserFirstSource(resolver=ctx.owners, user_credential=auth.credential, fallback=credential)
         transports.append(auth)
-    routes = [Route(root, credential, load_policy(root.forge_policy))]
+    routes = [Route(root, credential)]
     for profile in profiles:
         if profile.enabled:
-            routes.append(Route(profile, _source(profile), load_policy(profile.forge_policy)))
+            routes.append(Route(profile, _source(profile)))
         else:
             logger.warning("contribs.github.profiles.%s: no App key or token; leaving it out", profile.name)
     connections = Connections(routes)
@@ -102,7 +102,8 @@ def github(ctx: BrokerContext | None = None) -> Provider:
             ),
         ],
         enabled=enabled,
-        forge_policy=ConnectionPolicy(connections) if len(routes) > 1 else routes[0].policy,
+        # Every connection's; contribs.github.permissions tells them apart.
+        forge_policy=load_policy(settings.github_forge_policy),
     )
 
 

@@ -1649,11 +1649,16 @@ let
     ++ (if res.configMaps ? scooter-permissions-github then [ "github enforces permissions with no layer chosen" ] else [ ])
     ++ (let r = (sysEval { contribs.github.permissions.profile = [ "standard" "read-only" ]; }).config.kubernetes.resources;
             d = builtins.fromJSON r.configMaps.scooter-permissions-github.data."github.json"; in
-      if builtins.all (c: d.rules.${c} == { effect = "deny"; priority = 100; }) [ "code.push" "code.push.default" "issues.write" "pulls.write" "pulls.merge" "checks.write" "orgs.admin" ]
-        && builtins.all (c: d.rules.${c} == "allow") [ "repo.read" "pulls.read" "checks.read" "actions.read" "search" ]
+      # The example's profiles `work` (GHES) and `oss` get their own copy, on their own host.
+      if builtins.all (c: d.rules.${c} == { effect = "deny"; priority = 100; })
+          (nixpkgsLib.concatMap (p: map (c: p + c) [ "code.push" "code.push.default" "issues.write" "pulls.write" "pulls.merge" "checks.write" "orgs.admin" ]) [ "" "work." "oss." ])
+        && builtins.all (c: d.rules.${c} == "allow") [ "repo.read" "pulls.read" "checks.read" "actions.read" "search" "work.repo.read" "oss.pulls.read" ]
         && d.unclassified == "deny"
-        && builtins.elem { git = { ref = "refs/heads/{main,master}"; service = "receive-pack"; }; kind = "git"; } d.capabilities."code.push.default".match
-      then [ ] else [ "github standard + read-only: ${builtins.toJSON d}" ])
+        && builtins.elem { git = { ref = "refs/heads/{main,master}"; service = "receive-pack"; }; kind = "git"; host = "{github.com,api.github.com,uploads.github.com}"; }
+          d.capabilities."code.push.default".match
+        && builtins.all (m: m.host == "ghe.example.com") d.capabilities."work.pulls.write".match
+        && d.capabilities."pulls.write".tools or [ ] != [ ] && !(d.capabilities."work.pulls.write" ? tools)
+      then [ ] else [ "github standard + read-only, per connection: ${builtins.toJSON d}" ])
     ++ (if res.configMaps ? scooter-permissions-gitlab then [ "gitlab enforces permissions with no layer chosen" ] else [ ])
     ++ (let r = (sysEval { contribs.gitlab.permissions.profile = [ "standard" "read-only" ]; }).config.kubernetes.resources;
             d = builtins.fromJSON r.configMaps.scooter-permissions-gitlab.data."gitlab.json"; in
@@ -1743,8 +1748,8 @@ let
       dotcom = extra: { host = "github.com"; tokenSecret = pat; } // extra;
     in
     (if builtins.fromJSON (contribEnvValue brokerEnv "GITHUB_PROFILES") == {
-          work = { host = "ghe.example.com"; owners = [ ]; app_id = ""; installation_id = ""; forge_policy = ""; };
-          oss = { host = "github.com"; owners = [ "my-oss-org" ]; app_id = ""; installation_id = ""; forge_policy = ""; };
+          work = { host = "ghe.example.com"; owners = [ ]; app_id = ""; installation_id = ""; };
+          oss = { host = "github.com"; owners = [ "my-oss-org" ]; app_id = ""; installation_id = ""; };
         } then [ ]
      else [ "broker.env.GITHUB_PROFILES is not the example's work and oss: ${contribEnvValue brokerEnv "GITHUB_PROFILES"}" ])
     ++ (if secretOf "GITHUB_PROFILE_WORK_TOKEN" == [ pat ] && secretOf "GITHUB_PROFILE_OSS_TOKEN" == [ { name = "oss-pat"; key = "token"; } ] then [ ]
@@ -1766,7 +1771,12 @@ let
       { why = "a profile with neither App nor token"; profiles.a = { host = "ghe.example.com"; }; }
       { why = "a profile with both App and token"; profiles.a = ghes // { appId = "1"; privateKeySecret.name = "k"; }; }
       { why = "an App key without appId"; profiles.a = { host = "ghe.example.com"; privateKeySecret.name = "k"; }; }
-    ];
+      { why = "a profile named after a capability area"; profiles.pulls = ghes; }
+    ]
+    # The Python tests load this rendering, so they test what ships.
+    ++ (let got = import ../contrib/github/tests/profiles-catalog.nix { lib = nixpkgsLib; }; in
+        if got == builtins.fromJSON (builtins.readFile ../contrib/github/tests/profiles-catalog.json) then [ ]
+        else [ "contrib/github/tests/profiles-catalog.json is stale; regenerate it (see profiles-catalog.nix)" ]);
 
   # databricks: apps and path-only workspaces reach the broker; a host claimed by two
   # forge workspaces, or apps on a path-only one, fails the render.

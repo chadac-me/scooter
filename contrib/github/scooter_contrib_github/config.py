@@ -29,7 +29,6 @@ class Connection:
     installation_id: int = 0
     owners: tuple[str, ...] = ()
     token: str = ""
-    forge_policy: str = ""
 
     @property
     def uses_app(self) -> bool:
@@ -49,7 +48,6 @@ class Connection:
             installation_id=int(raw.get("installation_id") or 0),
             owners=tuple(str(o).strip().lower() for o in raw.get("owners", ()) if str(o).strip()),
             token=os.environ.get(profile_env(name, "TOKEN"), "").strip(),
-            forge_policy=str(raw.get("forge_policy", "")),
         )
 
 
@@ -69,7 +67,7 @@ class GitHubSettings(ScooterBaseSettings):
     github_commit_email: str = ""
     # github.com, or a GHES hostname.
     github_host: str = "github.com"
-    # JSON {name: {host, app_id, installation_id, owners, forge_policy}}; secrets via profile_env.
+    # JSON {name: {host, app_id, installation_id, owners}}; secrets via profile_env.
     github_profiles: str = "{}"
     # A `module:attr` ForgePolicy (scooter_broker_lib.forge) checked on every request the broker makes to GitHub; empty allows all.
     github_forge_policy: str = ""
@@ -95,7 +93,6 @@ class GitHubSettings(ScooterBaseSettings):
         root = Connection(
             name=DEFAULT, host=self.host, app_id=self.github_app_id, private_key=self.github_app_private_key,
             installation_id=self.github_app_installation_id, owners=self.app_owners, token=self.github_token,
-            forge_policy=self.github_forge_policy,
         )
         profiles = json.loads(self.github_profiles or "{}")
         return [root] + [Connection.from_profile(name, profiles[name]) for name in sorted(profiles)]

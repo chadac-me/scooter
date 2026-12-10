@@ -1,6 +1,7 @@
-# GitHub's catalog and the layers a deployment composes; none is on by default.
+# GitHub's catalog, one set per connection, and the layers a deployment composes; none
+# is on by default. The root's ids are bare (`pulls.write`); profile <p>'s are `<p>.pulls.write`.
 # Repo endpoints match on `repoPath`, so github.com and GHES (`/api/v3`) read alike.
-{ lib }:
+{ lib, host ? "github.com", profiles ? { } }:
 
 let
   clib = import ../lib.nix { inherit lib; };
@@ -25,9 +26,17 @@ let
   };
   mutation = field: { graphql = { type = "mutation"; inherit field; }; };
   push = { kind = "git"; git.service = "receive-pack"; };
-in
-{
-  capabilities =
+
+  # The hosts a connection's requests reach (scooter_contrib_github.forge.forge_hosts).
+  hostGlob = h: if h == "github.com" then "{github.com,api.github.com,uploads.github.com}" else h;
+  # The catalog pinned to one connection's hosts, under `prefix`.
+  # Tools stay on the root's: a profile's deny would hide them for every connection.
+  forConnection = prefix: h: tools: lib.mapAttrs' (id: c: lib.nameValuePair "${prefix}${id}" (c // {
+    match = map (m: m // { host = hostGlob h; }) c.match;
+    tools = if tools then c.tools or [ ] else [ ];
+  })) catalog;
+
+  catalog =
     area "issues" "/{issues,labels,milestones,assignees}{,/**}" { write = [ "github_comment" ]; }
     // area "checks" "{/{check-runs,check-suites,statuses},/commits/*/{check-runs,check-suites,status,statuses}}{,/**}" { }
     // area "releases" "/releases{,/**}" { }
@@ -138,18 +147,24 @@ in
         match = [ { path = api "/notifications{,/**}"; } { repoPath = "/notifications"; } ];
       };
     };
+in
+{
+  # Unpinned without profiles, so a lone root matches as before.
+  capabilities =
+    if profiles == { } then catalog
+    else forConnection "" host true // lib.concatMapAttrs (n: p: forConnection "${n}." p.host false) profiles;
 
   profiles = {
     # Everything but pushing to the default branch and administering repos or orgs.
     standard = layer {
-      rules = { "*" = "allow"; "code.push.default" = "deny"; "repo.admin" = "deny"; "orgs.admin" = "deny"; };
+      rules = { "*" = "allow"; "*code.push.default" = "deny"; "*repo.admin" = "deny"; "*orgs.admin" = "deny"; };
       unclassified = "allow";
     };
     # A mixin: reads only.
     read-only = layer {
       rules = clib.pinned 100 {
-        "*.write" = "deny"; "code.push*" = "deny"; "pulls.merge" = "deny"; "actions.run" = "deny";
-        "repo.admin" = "deny"; "orgs.admin" = "deny";
+        "*.write" = "deny"; "*code.push*" = "deny"; "*pulls.merge" = "deny"; "*actions.run" = "deny";
+        "*repo.admin" = "deny"; "*orgs.admin" = "deny";
       };
       unclassified = "deny";
     };

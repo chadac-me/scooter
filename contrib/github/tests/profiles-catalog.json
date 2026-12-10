@@ -1,0 +1,1546 @@
+{
+  "standard": {
+    "capabilities": {
+      "actions.read": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "repoPath": "/actions/**"
+          }
+        ]
+      },
+      "actions.run": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST",
+            "repoPath": "/{actions/**,dispatches}"
+          }
+        ]
+      },
+      "checks.read": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "repoPath": "{/{check-runs,check-suites,statuses},/commits/*/{check-runs,check-suites,status,statuses}}{,/**}"
+          }
+        ]
+      },
+      "checks.write": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "{/{check-runs,check-suites,statuses},/commits/*/{check-runs,check-suites,status,statuses}}{,/**}"
+          }
+        ]
+      },
+      "code.push": {
+        "match": [
+          {
+            "git": {
+              "service": "receive-pack"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "kind": "git"
+          },
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "PUT|DELETE",
+            "repoPath": "/contents/**"
+          },
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST|PATCH|DELETE",
+            "repoPath": "/git/**"
+          },
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST",
+            "repoPath": "/{merges,branches/*/rename,merge-upstream}"
+          },
+          {
+            "graphql": {
+              "field": "{createCommitOnBranch,createRef,updateRef,updateRefs,deleteRef}",
+              "type": "mutation"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}"
+          }
+        ]
+      },
+      "code.push.default": {
+        "match": [
+          {
+            "git": {
+              "ref": "refs/heads/{main,master}",
+              "service": "receive-pack"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "kind": "git"
+          },
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "PATCH|DELETE",
+            "repoPath": "/git/refs/heads/{main,master}"
+          }
+        ]
+      },
+      "code.read": {
+        "match": [
+          {
+            "git": {
+              "service": "upload-pack"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "kind": "git"
+          },
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "repoPath": "/{contents,git,commits,branches,tags,compare,tarball,zipball,readme,languages,contributors}{,/**}"
+          }
+        ]
+      },
+      "deployments.read": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "repoPath": "/deployments{,/**}"
+          }
+        ]
+      },
+      "deployments.write": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/deployments{,/**}"
+          }
+        ]
+      },
+      "issues.read": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "repoPath": "/{issues,labels,milestones,assignees}{,/**}"
+          }
+        ]
+      },
+      "issues.write": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/{issues,labels,milestones,assignees}{,/**}"
+          }
+        ],
+        "tools": [
+          "github_comment"
+        ]
+      },
+      "meta": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "path": "{,/api/v3}/{rate_limit,meta,versions,zen,octocat,emojis,gitignore/**,licenses{,/**},codes_of_conduct{,/**}}"
+          }
+        ]
+      },
+      "notifications": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "path": "{,/api/v3}/notifications{,/**}"
+          },
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "repoPath": "/notifications"
+          }
+        ]
+      },
+      "orgs.admin": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST|PUT|PATCH|DELETE",
+            "path": "{,/api/v3}/orgs/**"
+          }
+        ]
+      },
+      "orgs.read": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "path": "{,/api/v3}/orgs/**"
+          }
+        ]
+      },
+      "pulls.merge": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "PUT",
+            "repoPath": "/pulls/*/merge"
+          },
+          {
+            "graphql": {
+              "field": "{mergePullRequest,enablePullRequestAutoMerge,enqueuePullRequest}",
+              "type": "mutation"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}"
+          }
+        ]
+      },
+      "pulls.read": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "repoPath": "/pulls{,/**}"
+          }
+        ],
+        "tools": [
+          "github_pr_summary"
+        ]
+      },
+      "pulls.write": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/pulls{,/**}"
+          },
+          {
+            "graphql": {
+              "field": "{create,update,close,reopen,convert}PullRequest*",
+              "type": "mutation"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}"
+          },
+          {
+            "graphql": {
+              "field": "markPullRequestReadyForReview",
+              "type": "mutation"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}"
+          },
+          {
+            "graphql": {
+              "field": "{add,submit,update,delete,dismiss}PullRequestReview*",
+              "type": "mutation"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}"
+          },
+          {
+            "graphql": {
+              "field": "{add,update,delete}*Comment",
+              "type": "mutation"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}"
+          },
+          {
+            "graphql": {
+              "field": "{resolve,unresolve}ReviewThread",
+              "type": "mutation"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}"
+          },
+          {
+            "graphql": {
+              "field": "requestReviews",
+              "type": "mutation"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}"
+          }
+        ],
+        "tools": [
+          "github_comment",
+          "github_resolve_thread"
+        ]
+      },
+      "releases.read": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "repoPath": "/releases{,/**}"
+          }
+        ]
+      },
+      "releases.write": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/releases{,/**}"
+          }
+        ]
+      },
+      "repo.admin": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "PATCH|DELETE",
+            "repoPath": ""
+          },
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/{collaborators,teams,hooks,keys,environments,rulesets,branches/*/protection,actions/{secrets,variables,permissions,runners},pages,topics,transfer,code-scanning,dependabot,secret-scanning,vulnerability-alerts,automated-security-fixes}{,/**}"
+          }
+        ]
+      },
+      "repo.read": {
+        "match": [
+          {
+            "git": {
+              "service": "upload-pack"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "kind": "git"
+          },
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "repoPath": "{,/**}"
+          },
+          {
+            "graphql": {
+              "type": "query"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}"
+          }
+        ],
+        "tools": [
+          "github_pr_summary",
+          "github_attachment"
+        ]
+      },
+      "search": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "path": "{,/api/v3}/search/**"
+          }
+        ]
+      },
+      "security.read": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "repoPath": "/{code-scanning,dependabot,secret-scanning,vulnerability-alerts}{,/**}"
+          }
+        ]
+      },
+      "users.read": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "path": "{,/api/v3}/{user,users}{,/**}"
+          }
+        ]
+      },
+      "work.actions.read": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "repoPath": "/actions/**"
+          }
+        ]
+      },
+      "work.actions.run": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "POST",
+            "repoPath": "/{actions/**,dispatches}"
+          }
+        ]
+      },
+      "work.checks.read": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "repoPath": "{/{check-runs,check-suites,statuses},/commits/*/{check-runs,check-suites,status,statuses}}{,/**}"
+          }
+        ]
+      },
+      "work.checks.write": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "{/{check-runs,check-suites,statuses},/commits/*/{check-runs,check-suites,status,statuses}}{,/**}"
+          }
+        ]
+      },
+      "work.code.push": {
+        "match": [
+          {
+            "git": {
+              "service": "receive-pack"
+            },
+            "host": "ghe.example.com",
+            "kind": "git"
+          },
+          {
+            "host": "ghe.example.com",
+            "method": "PUT|DELETE",
+            "repoPath": "/contents/**"
+          },
+          {
+            "host": "ghe.example.com",
+            "method": "POST|PATCH|DELETE",
+            "repoPath": "/git/**"
+          },
+          {
+            "host": "ghe.example.com",
+            "method": "POST",
+            "repoPath": "/{merges,branches/*/rename,merge-upstream}"
+          },
+          {
+            "graphql": {
+              "field": "{createCommitOnBranch,createRef,updateRef,updateRefs,deleteRef}",
+              "type": "mutation"
+            },
+            "host": "ghe.example.com"
+          }
+        ]
+      },
+      "work.code.push.default": {
+        "match": [
+          {
+            "git": {
+              "ref": "refs/heads/{main,master}",
+              "service": "receive-pack"
+            },
+            "host": "ghe.example.com",
+            "kind": "git"
+          },
+          {
+            "host": "ghe.example.com",
+            "method": "PATCH|DELETE",
+            "repoPath": "/git/refs/heads/{main,master}"
+          }
+        ]
+      },
+      "work.code.read": {
+        "match": [
+          {
+            "git": {
+              "service": "upload-pack"
+            },
+            "host": "ghe.example.com",
+            "kind": "git"
+          },
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "repoPath": "/{contents,git,commits,branches,tags,compare,tarball,zipball,readme,languages,contributors}{,/**}"
+          }
+        ]
+      },
+      "work.deployments.read": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "repoPath": "/deployments{,/**}"
+          }
+        ]
+      },
+      "work.deployments.write": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/deployments{,/**}"
+          }
+        ]
+      },
+      "work.issues.read": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "repoPath": "/{issues,labels,milestones,assignees}{,/**}"
+          }
+        ]
+      },
+      "work.issues.write": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/{issues,labels,milestones,assignees}{,/**}"
+          }
+        ]
+      },
+      "work.meta": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "path": "{,/api/v3}/{rate_limit,meta,versions,zen,octocat,emojis,gitignore/**,licenses{,/**},codes_of_conduct{,/**}}"
+          }
+        ]
+      },
+      "work.notifications": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "path": "{,/api/v3}/notifications{,/**}"
+          },
+          {
+            "host": "ghe.example.com",
+            "repoPath": "/notifications"
+          }
+        ]
+      },
+      "work.orgs.admin": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "POST|PUT|PATCH|DELETE",
+            "path": "{,/api/v3}/orgs/**"
+          }
+        ]
+      },
+      "work.orgs.read": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "path": "{,/api/v3}/orgs/**"
+          }
+        ]
+      },
+      "work.pulls.merge": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "PUT",
+            "repoPath": "/pulls/*/merge"
+          },
+          {
+            "graphql": {
+              "field": "{mergePullRequest,enablePullRequestAutoMerge,enqueuePullRequest}",
+              "type": "mutation"
+            },
+            "host": "ghe.example.com"
+          }
+        ]
+      },
+      "work.pulls.read": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "repoPath": "/pulls{,/**}"
+          }
+        ]
+      },
+      "work.pulls.write": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/pulls{,/**}"
+          },
+          {
+            "graphql": {
+              "field": "{create,update,close,reopen,convert}PullRequest*",
+              "type": "mutation"
+            },
+            "host": "ghe.example.com"
+          },
+          {
+            "graphql": {
+              "field": "markPullRequestReadyForReview",
+              "type": "mutation"
+            },
+            "host": "ghe.example.com"
+          },
+          {
+            "graphql": {
+              "field": "{add,submit,update,delete,dismiss}PullRequestReview*",
+              "type": "mutation"
+            },
+            "host": "ghe.example.com"
+          },
+          {
+            "graphql": {
+              "field": "{add,update,delete}*Comment",
+              "type": "mutation"
+            },
+            "host": "ghe.example.com"
+          },
+          {
+            "graphql": {
+              "field": "{resolve,unresolve}ReviewThread",
+              "type": "mutation"
+            },
+            "host": "ghe.example.com"
+          },
+          {
+            "graphql": {
+              "field": "requestReviews",
+              "type": "mutation"
+            },
+            "host": "ghe.example.com"
+          }
+        ]
+      },
+      "work.releases.read": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "repoPath": "/releases{,/**}"
+          }
+        ]
+      },
+      "work.releases.write": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/releases{,/**}"
+          }
+        ]
+      },
+      "work.repo.admin": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "PATCH|DELETE",
+            "repoPath": ""
+          },
+          {
+            "host": "ghe.example.com",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/{collaborators,teams,hooks,keys,environments,rulesets,branches/*/protection,actions/{secrets,variables,permissions,runners},pages,topics,transfer,code-scanning,dependabot,secret-scanning,vulnerability-alerts,automated-security-fixes}{,/**}"
+          }
+        ]
+      },
+      "work.repo.read": {
+        "match": [
+          {
+            "git": {
+              "service": "upload-pack"
+            },
+            "host": "ghe.example.com",
+            "kind": "git"
+          },
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "repoPath": "{,/**}"
+          },
+          {
+            "graphql": {
+              "type": "query"
+            },
+            "host": "ghe.example.com"
+          }
+        ]
+      },
+      "work.search": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "path": "{,/api/v3}/search/**"
+          }
+        ]
+      },
+      "work.security.read": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "repoPath": "/{code-scanning,dependabot,secret-scanning,vulnerability-alerts}{,/**}"
+          }
+        ]
+      },
+      "work.users.read": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "path": "{,/api/v3}/{user,users}{,/**}"
+          }
+        ]
+      }
+    },
+    "rules": {
+      "actions.read": "allow",
+      "actions.run": "allow",
+      "checks.read": "allow",
+      "checks.write": "allow",
+      "code.push": "allow",
+      "code.push.default": "deny",
+      "code.read": "allow",
+      "deployments.read": "allow",
+      "deployments.write": "allow",
+      "issues.read": "allow",
+      "issues.write": "allow",
+      "meta": "allow",
+      "notifications": "allow",
+      "orgs.admin": "deny",
+      "orgs.read": "allow",
+      "pulls.merge": "allow",
+      "pulls.read": "allow",
+      "pulls.write": "allow",
+      "releases.read": "allow",
+      "releases.write": "allow",
+      "repo.admin": "deny",
+      "repo.read": "allow",
+      "search": "allow",
+      "security.read": "allow",
+      "users.read": "allow",
+      "work.actions.read": "allow",
+      "work.actions.run": "allow",
+      "work.checks.read": "allow",
+      "work.checks.write": "allow",
+      "work.code.push": "allow",
+      "work.code.push.default": "deny",
+      "work.code.read": "allow",
+      "work.deployments.read": "allow",
+      "work.deployments.write": "allow",
+      "work.issues.read": "allow",
+      "work.issues.write": "allow",
+      "work.meta": "allow",
+      "work.notifications": "allow",
+      "work.orgs.admin": "deny",
+      "work.orgs.read": "allow",
+      "work.pulls.merge": "allow",
+      "work.pulls.read": "allow",
+      "work.pulls.write": "allow",
+      "work.releases.read": "allow",
+      "work.releases.write": "allow",
+      "work.repo.admin": "deny",
+      "work.repo.read": "allow",
+      "work.search": "allow",
+      "work.security.read": "allow",
+      "work.users.read": "allow"
+    },
+    "unclassified": "allow"
+  },
+  "standard+read-only": {
+    "capabilities": {
+      "actions.read": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "repoPath": "/actions/**"
+          }
+        ]
+      },
+      "actions.run": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST",
+            "repoPath": "/{actions/**,dispatches}"
+          }
+        ]
+      },
+      "checks.read": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "repoPath": "{/{check-runs,check-suites,statuses},/commits/*/{check-runs,check-suites,status,statuses}}{,/**}"
+          }
+        ]
+      },
+      "checks.write": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "{/{check-runs,check-suites,statuses},/commits/*/{check-runs,check-suites,status,statuses}}{,/**}"
+          }
+        ]
+      },
+      "code.push": {
+        "match": [
+          {
+            "git": {
+              "service": "receive-pack"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "kind": "git"
+          },
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "PUT|DELETE",
+            "repoPath": "/contents/**"
+          },
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST|PATCH|DELETE",
+            "repoPath": "/git/**"
+          },
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST",
+            "repoPath": "/{merges,branches/*/rename,merge-upstream}"
+          },
+          {
+            "graphql": {
+              "field": "{createCommitOnBranch,createRef,updateRef,updateRefs,deleteRef}",
+              "type": "mutation"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}"
+          }
+        ]
+      },
+      "code.push.default": {
+        "match": [
+          {
+            "git": {
+              "ref": "refs/heads/{main,master}",
+              "service": "receive-pack"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "kind": "git"
+          },
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "PATCH|DELETE",
+            "repoPath": "/git/refs/heads/{main,master}"
+          }
+        ]
+      },
+      "code.read": {
+        "match": [
+          {
+            "git": {
+              "service": "upload-pack"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "kind": "git"
+          },
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "repoPath": "/{contents,git,commits,branches,tags,compare,tarball,zipball,readme,languages,contributors}{,/**}"
+          }
+        ]
+      },
+      "deployments.read": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "repoPath": "/deployments{,/**}"
+          }
+        ]
+      },
+      "deployments.write": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/deployments{,/**}"
+          }
+        ]
+      },
+      "issues.read": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "repoPath": "/{issues,labels,milestones,assignees}{,/**}"
+          }
+        ]
+      },
+      "issues.write": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/{issues,labels,milestones,assignees}{,/**}"
+          }
+        ],
+        "tools": [
+          "github_comment"
+        ]
+      },
+      "meta": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "path": "{,/api/v3}/{rate_limit,meta,versions,zen,octocat,emojis,gitignore/**,licenses{,/**},codes_of_conduct{,/**}}"
+          }
+        ]
+      },
+      "notifications": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "path": "{,/api/v3}/notifications{,/**}"
+          },
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "repoPath": "/notifications"
+          }
+        ]
+      },
+      "orgs.admin": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST|PUT|PATCH|DELETE",
+            "path": "{,/api/v3}/orgs/**"
+          }
+        ]
+      },
+      "orgs.read": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "path": "{,/api/v3}/orgs/**"
+          }
+        ]
+      },
+      "pulls.merge": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "PUT",
+            "repoPath": "/pulls/*/merge"
+          },
+          {
+            "graphql": {
+              "field": "{mergePullRequest,enablePullRequestAutoMerge,enqueuePullRequest}",
+              "type": "mutation"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}"
+          }
+        ]
+      },
+      "pulls.read": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "repoPath": "/pulls{,/**}"
+          }
+        ],
+        "tools": [
+          "github_pr_summary"
+        ]
+      },
+      "pulls.write": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/pulls{,/**}"
+          },
+          {
+            "graphql": {
+              "field": "{create,update,close,reopen,convert}PullRequest*",
+              "type": "mutation"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}"
+          },
+          {
+            "graphql": {
+              "field": "markPullRequestReadyForReview",
+              "type": "mutation"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}"
+          },
+          {
+            "graphql": {
+              "field": "{add,submit,update,delete,dismiss}PullRequestReview*",
+              "type": "mutation"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}"
+          },
+          {
+            "graphql": {
+              "field": "{add,update,delete}*Comment",
+              "type": "mutation"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}"
+          },
+          {
+            "graphql": {
+              "field": "{resolve,unresolve}ReviewThread",
+              "type": "mutation"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}"
+          },
+          {
+            "graphql": {
+              "field": "requestReviews",
+              "type": "mutation"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}"
+          }
+        ],
+        "tools": [
+          "github_comment",
+          "github_resolve_thread"
+        ]
+      },
+      "releases.read": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "repoPath": "/releases{,/**}"
+          }
+        ]
+      },
+      "releases.write": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/releases{,/**}"
+          }
+        ]
+      },
+      "repo.admin": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "PATCH|DELETE",
+            "repoPath": ""
+          },
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/{collaborators,teams,hooks,keys,environments,rulesets,branches/*/protection,actions/{secrets,variables,permissions,runners},pages,topics,transfer,code-scanning,dependabot,secret-scanning,vulnerability-alerts,automated-security-fixes}{,/**}"
+          }
+        ]
+      },
+      "repo.read": {
+        "match": [
+          {
+            "git": {
+              "service": "upload-pack"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "kind": "git"
+          },
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "repoPath": "{,/**}"
+          },
+          {
+            "graphql": {
+              "type": "query"
+            },
+            "host": "{github.com,api.github.com,uploads.github.com}"
+          }
+        ],
+        "tools": [
+          "github_pr_summary",
+          "github_attachment"
+        ]
+      },
+      "search": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "path": "{,/api/v3}/search/**"
+          }
+        ]
+      },
+      "security.read": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "repoPath": "/{code-scanning,dependabot,secret-scanning,vulnerability-alerts}{,/**}"
+          }
+        ]
+      },
+      "users.read": {
+        "match": [
+          {
+            "host": "{github.com,api.github.com,uploads.github.com}",
+            "method": "GET|HEAD",
+            "path": "{,/api/v3}/{user,users}{,/**}"
+          }
+        ]
+      },
+      "work.actions.read": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "repoPath": "/actions/**"
+          }
+        ]
+      },
+      "work.actions.run": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "POST",
+            "repoPath": "/{actions/**,dispatches}"
+          }
+        ]
+      },
+      "work.checks.read": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "repoPath": "{/{check-runs,check-suites,statuses},/commits/*/{check-runs,check-suites,status,statuses}}{,/**}"
+          }
+        ]
+      },
+      "work.checks.write": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "{/{check-runs,check-suites,statuses},/commits/*/{check-runs,check-suites,status,statuses}}{,/**}"
+          }
+        ]
+      },
+      "work.code.push": {
+        "match": [
+          {
+            "git": {
+              "service": "receive-pack"
+            },
+            "host": "ghe.example.com",
+            "kind": "git"
+          },
+          {
+            "host": "ghe.example.com",
+            "method": "PUT|DELETE",
+            "repoPath": "/contents/**"
+          },
+          {
+            "host": "ghe.example.com",
+            "method": "POST|PATCH|DELETE",
+            "repoPath": "/git/**"
+          },
+          {
+            "host": "ghe.example.com",
+            "method": "POST",
+            "repoPath": "/{merges,branches/*/rename,merge-upstream}"
+          },
+          {
+            "graphql": {
+              "field": "{createCommitOnBranch,createRef,updateRef,updateRefs,deleteRef}",
+              "type": "mutation"
+            },
+            "host": "ghe.example.com"
+          }
+        ]
+      },
+      "work.code.push.default": {
+        "match": [
+          {
+            "git": {
+              "ref": "refs/heads/{main,master}",
+              "service": "receive-pack"
+            },
+            "host": "ghe.example.com",
+            "kind": "git"
+          },
+          {
+            "host": "ghe.example.com",
+            "method": "PATCH|DELETE",
+            "repoPath": "/git/refs/heads/{main,master}"
+          }
+        ]
+      },
+      "work.code.read": {
+        "match": [
+          {
+            "git": {
+              "service": "upload-pack"
+            },
+            "host": "ghe.example.com",
+            "kind": "git"
+          },
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "repoPath": "/{contents,git,commits,branches,tags,compare,tarball,zipball,readme,languages,contributors}{,/**}"
+          }
+        ]
+      },
+      "work.deployments.read": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "repoPath": "/deployments{,/**}"
+          }
+        ]
+      },
+      "work.deployments.write": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/deployments{,/**}"
+          }
+        ]
+      },
+      "work.issues.read": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "repoPath": "/{issues,labels,milestones,assignees}{,/**}"
+          }
+        ]
+      },
+      "work.issues.write": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/{issues,labels,milestones,assignees}{,/**}"
+          }
+        ]
+      },
+      "work.meta": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "path": "{,/api/v3}/{rate_limit,meta,versions,zen,octocat,emojis,gitignore/**,licenses{,/**},codes_of_conduct{,/**}}"
+          }
+        ]
+      },
+      "work.notifications": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "path": "{,/api/v3}/notifications{,/**}"
+          },
+          {
+            "host": "ghe.example.com",
+            "repoPath": "/notifications"
+          }
+        ]
+      },
+      "work.orgs.admin": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "POST|PUT|PATCH|DELETE",
+            "path": "{,/api/v3}/orgs/**"
+          }
+        ]
+      },
+      "work.orgs.read": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "path": "{,/api/v3}/orgs/**"
+          }
+        ]
+      },
+      "work.pulls.merge": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "PUT",
+            "repoPath": "/pulls/*/merge"
+          },
+          {
+            "graphql": {
+              "field": "{mergePullRequest,enablePullRequestAutoMerge,enqueuePullRequest}",
+              "type": "mutation"
+            },
+            "host": "ghe.example.com"
+          }
+        ]
+      },
+      "work.pulls.read": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "repoPath": "/pulls{,/**}"
+          }
+        ]
+      },
+      "work.pulls.write": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/pulls{,/**}"
+          },
+          {
+            "graphql": {
+              "field": "{create,update,close,reopen,convert}PullRequest*",
+              "type": "mutation"
+            },
+            "host": "ghe.example.com"
+          },
+          {
+            "graphql": {
+              "field": "markPullRequestReadyForReview",
+              "type": "mutation"
+            },
+            "host": "ghe.example.com"
+          },
+          {
+            "graphql": {
+              "field": "{add,submit,update,delete,dismiss}PullRequestReview*",
+              "type": "mutation"
+            },
+            "host": "ghe.example.com"
+          },
+          {
+            "graphql": {
+              "field": "{add,update,delete}*Comment",
+              "type": "mutation"
+            },
+            "host": "ghe.example.com"
+          },
+          {
+            "graphql": {
+              "field": "{resolve,unresolve}ReviewThread",
+              "type": "mutation"
+            },
+            "host": "ghe.example.com"
+          },
+          {
+            "graphql": {
+              "field": "requestReviews",
+              "type": "mutation"
+            },
+            "host": "ghe.example.com"
+          }
+        ]
+      },
+      "work.releases.read": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "repoPath": "/releases{,/**}"
+          }
+        ]
+      },
+      "work.releases.write": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/releases{,/**}"
+          }
+        ]
+      },
+      "work.repo.admin": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "PATCH|DELETE",
+            "repoPath": ""
+          },
+          {
+            "host": "ghe.example.com",
+            "method": "POST|PUT|PATCH|DELETE",
+            "repoPath": "/{collaborators,teams,hooks,keys,environments,rulesets,branches/*/protection,actions/{secrets,variables,permissions,runners},pages,topics,transfer,code-scanning,dependabot,secret-scanning,vulnerability-alerts,automated-security-fixes}{,/**}"
+          }
+        ]
+      },
+      "work.repo.read": {
+        "match": [
+          {
+            "git": {
+              "service": "upload-pack"
+            },
+            "host": "ghe.example.com",
+            "kind": "git"
+          },
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "repoPath": "{,/**}"
+          },
+          {
+            "graphql": {
+              "type": "query"
+            },
+            "host": "ghe.example.com"
+          }
+        ]
+      },
+      "work.search": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "path": "{,/api/v3}/search/**"
+          }
+        ]
+      },
+      "work.security.read": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "repoPath": "/{code-scanning,dependabot,secret-scanning,vulnerability-alerts}{,/**}"
+          }
+        ]
+      },
+      "work.users.read": {
+        "match": [
+          {
+            "host": "ghe.example.com",
+            "method": "GET|HEAD",
+            "path": "{,/api/v3}/{user,users}{,/**}"
+          }
+        ]
+      }
+    },
+    "rules": {
+      "actions.read": "allow",
+      "actions.run": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "checks.read": "allow",
+      "checks.write": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "code.push": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "code.push.default": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "code.read": "allow",
+      "deployments.read": "allow",
+      "deployments.write": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "issues.read": "allow",
+      "issues.write": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "meta": "allow",
+      "notifications": "allow",
+      "orgs.admin": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "orgs.read": "allow",
+      "pulls.merge": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "pulls.read": "allow",
+      "pulls.write": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "releases.read": "allow",
+      "releases.write": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "repo.admin": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "repo.read": "allow",
+      "search": "allow",
+      "security.read": "allow",
+      "users.read": "allow",
+      "work.actions.read": "allow",
+      "work.actions.run": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "work.checks.read": "allow",
+      "work.checks.write": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "work.code.push": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "work.code.push.default": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "work.code.read": "allow",
+      "work.deployments.read": "allow",
+      "work.deployments.write": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "work.issues.read": "allow",
+      "work.issues.write": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "work.meta": "allow",
+      "work.notifications": "allow",
+      "work.orgs.admin": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "work.orgs.read": "allow",
+      "work.pulls.merge": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "work.pulls.read": "allow",
+      "work.pulls.write": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "work.releases.read": "allow",
+      "work.releases.write": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "work.repo.admin": {
+        "effect": "deny",
+        "priority": 100
+      },
+      "work.repo.read": "allow",
+      "work.search": "allow",
+      "work.security.read": "allow",
+      "work.users.read": "allow"
+    },
+    "unclassified": "deny"
+  }
+}
