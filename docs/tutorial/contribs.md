@@ -108,15 +108,57 @@ exactly which repos it can reach.
     };
     ```
 
-    `contribs.github.permissions` has each capability once per connection: the root's
-    as `pulls.write`, profile `work`'s as `work.pulls.write`, matched on that
-    connection's host. The shipped `standard` and `read-only` layers cover them all,
-    and a rule can single one connection out:
+    `contribs.github.permissions` has each capability once per connection, matched on
+    its host: the root's as `default.pulls.write`, profile `work`'s as `work.pulls.write`.
+    The shipped `standard` and `read-only` layers cover every connection, and a rule can
+    single one out. Some sets for a `work` and a `partner` GHES profile (each is tested
+    in `contrib/github/tests/permission-examples.nix`):
+
+    ```nix
+    # github.com as usual; nothing is written on GHES.
+    contribs.github.permissions = {
+      profiles.work-read-only.rules = {
+        "work.*.write" = "deny"; "work.code.push*" = "deny"; "work.pulls.merge" = "deny"; "work.actions.run" = "deny";
+      };
+      profile = [ "standard" "work-read-only" ];
+    };
+
+    # Writes on GHES wait for an approver; each merge is approved on its own.
+    contribs.github.permissions = {
+      profile = [ "standard" ];
+      rules = {
+        "work.*.write" = { effect = "ask"; ttl = "1h"; approvers = [ "role:approvers" ]; };
+        "work.code.push" = { effect = "ask"; ttl = "1h"; approvers = [ "role:approvers" ]; };
+        "work.pulls.merge" = { effect = "ask"; ttl = "5m"; approvers = [ "role:approvers" ]; selfApprove = false; };
+      };
+    };
+
+    # A partner's GHES: open and update PRs, never merge them or touch issues.
+    contribs.github.permissions = {
+      profile = [ "standard" ];
+      rules = { "partner.pulls.merge" = "deny"; "partner.issues.write" = "deny"; };
+    };
+
+    # GHES comments and reviews only through the github_* tools, not raw `gh api`.
+    contribs.github.permissions = {
+      profile = [ "standard" ];
+      rules."work.*.write".via = [ "mcp" ];
+    };
+    ```
+
+    `permissions.catalog` holds the capabilities before they are named per connection.
+    Add your own there; `profiles` (globs, `default` being the root) says which
+    connections get it:
 
     ```nix
     contribs.github.permissions = {
+      catalog."deploy.run" = {
+        description = "Dispatch the deploy workflow";
+        match = [ { method = "POST"; repo = "acme/deploy"; repoPath = "/actions/workflows/deploy.yml/dispatches"; } ];
+        profiles = [ "work" ];
+      };
       profile = [ "standard" ];
-      rules."work.*.write" = { effect = "ask"; ttl = "1h"; };  # writes on GHES need a person
+      rules."work.deploy.run" = { effect = "ask"; ttl = "15m"; approvers = [ "role:approvers" ]; };
     };
     ```
 

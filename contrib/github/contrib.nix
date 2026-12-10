@@ -87,17 +87,20 @@ let
       clash = h:
         let cs = onHost h; owned = lib.concatMap (c: lower c.owners) cs; in
         lib.length (lib.filter (c: c.owners == [ ]) cs) > 1 || lib.length (lib.unique owned) != lib.length owned;
-      # A profile named like a capability area (`pulls`) would collide with the root's ids.
-      areas = map (id: builtins.head (lib.splitString "." id)) (lib.attrNames (import ./permissions.nix { inherit lib; }).capabilities);
-      bad = lib.filter (n: builtins.match "[a-z0-9]([a-z0-9-]*[a-z0-9])?" n == null || n == "default" || builtins.elem n areas) names;
+      bad = lib.filter (n: builtins.match "[a-z0-9]([a-z0-9-]*[a-z0-9])?" n == null || n == "default") names;
+      # Rules written before capabilities were named per connection.
+      p = cfg.permissions;
+      bare = lib.filter (k: p.catalog ? ${k})
+        (lib.attrNames p.rules ++ lib.concatMap (l: lib.attrNames l.rules) (lib.attrValues p.profiles));
       badHost = lib.filter (n: builtins.match "[a-z0-9.-]+" cfg.profiles.${n}.host == null) names;
       noAuth = lib.filter (n: let p = cfg.profiles.${n}; in
         (p.tokenSecret == null) == (p.privateKeySecret == null) || (p.privateKeySecret != null && p.appId == "")) names;
       clashing = lib.filter clash (lib.unique (map (c: c.host) all));
     in
-    if bad != [ ] then throw "contribs.github.profiles: name profiles in lowercase letters, digits and -, not `default` or a permissions area like `pulls` (${lib.concatStringsSep ", " bad})"
+    if bad != [ ] then throw "contribs.github.profiles: name profiles in lowercase letters, digits and -, not `default` (${lib.concatStringsSep ", " bad})"
     else if badHost != [ ] then throw "contribs.github.profiles: `host` is a lowercase hostname, e.g. github.example.com (${lib.concatStringsSep ", " badHost})"
     else if noAuth != [ ] then throw "contribs.github.profiles: set appId + privateKeySecret (a GitHub App) or tokenSecret, not both (${lib.concatStringsSep ", " noAuth})"
+    else if bare != [ ] then throw "contribs.github.permissions: capabilities are named per connection; for ${lib.concatStringsSep ", " bare} write `default.<capability>` (the root), `<profile>.<capability>` or `*.<capability>` (every connection)"
     else if clashing != [ ] then throw "contribs.github.profiles: connections on ${lib.concatStringsSep ", " clashing} need disjoint `owners`, with at most one leaving it empty"
     else builtins.toJSON (lib.mapAttrs (_: p: {
       inherit (p) host owners;
@@ -119,6 +122,49 @@ in
           importable by the broker. Empty (the default) allows everything the App allows.
           It checks every connection's requests; `permissions` can tell them apart.
         '';
+      };
+
+      permissions = lib.mkOption {
+        type = lib.types.submodule {
+          options.catalog = lib.mkOption {
+            type = lib.types.attrsOf (lib.types.submodule {
+              options = {
+                description = lib.mkOption {
+                  type = lib.types.str;
+                  example = "Dispatch the deploy workflow";
+                  description = "What it lets the agent do; \" on <host>\" is appended.";
+                };
+                match = lib.mkOption {
+                  type = lib.types.listOf lib.types.attrs;
+                  default = [ ];
+                  example = [ { method = "POST"; repoPath = "/actions/workflows/deploy.yml/dispatches"; } ];
+                  description = "Request shapes, as in `capabilities`; each is pinned to the connection's host.";
+                };
+                tools = lib.mkOption {
+                  type = lib.types.listOf lib.types.str;
+                  default = [ ];
+                  description = "MCP tools that exercise it, on the root's (`default.*`) copy only.";
+                };
+                profiles = lib.mkOption {
+                  type = lib.types.listOf lib.types.str;
+                  default = [ "*" ];
+                  example = [ "default" "work-*" ];
+                  description = "Globs over the connections that get it: `default` (the root) and profile names.";
+                };
+              };
+            });
+            example = lib.literalExpression ''
+              { "deploy.run" = { description = "Dispatch the deploy workflow";
+                  match = [ { method = "POST"; repo = "acme/deploy"; repoPath = "/actions/workflows/*/dispatches"; } ];
+                  profiles = [ "work" ]; }; }
+            '';
+            description = ''
+              The capabilities each connection gets, named `<connection>.<name>` (`default.pulls.write`,
+              `work.pulls.write`), so rules can target them. Entries add to the shipped ones, and
+              lists merge into theirs.
+            '';
+          };
+        };
       };
 
       profiles = lib.mkOption {
@@ -269,7 +315,7 @@ in
           // lib.optionalAttrs (p.tokenSecret != null) { ${profileEnv n "TOKEN"} = p.tokenSecret; }) config.profiles;
       };
       # Opt in with `contribs.github.permissions.profile`; forgePolicy still applies.
-      permissions = import ./permissions.nix { inherit lib; inherit (config) host profiles; };
+      permissions = import ./permissions.nix { inherit lib; inherit (config) host profiles; inherit (config.permissions) catalog; };
       services.webhooks = {
         enable = true;
         pythonDeps = ps: [ ps.pyjwt ps.cryptography ];

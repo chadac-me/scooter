@@ -1651,13 +1651,13 @@ let
             d = builtins.fromJSON r.configMaps.scooter-permissions-github.data."github.json"; in
       # The example's profiles `work` (GHES) and `oss` get their own copy, on their own host.
       if builtins.all (c: d.rules.${c} == { effect = "deny"; priority = 100; })
-          (nixpkgsLib.concatMap (p: map (c: p + c) [ "code.push" "code.push.default" "issues.write" "pulls.write" "pulls.merge" "checks.write" "orgs.admin" ]) [ "" "work." "oss." ])
-        && builtins.all (c: d.rules.${c} == "allow") [ "repo.read" "pulls.read" "checks.read" "actions.read" "search" "work.repo.read" "oss.pulls.read" ]
+          (nixpkgsLib.concatMap (p: map (c: p + c) [ "code.push" "code.push.default" "issues.write" "pulls.write" "pulls.merge" "checks.write" "orgs.admin" ]) [ "default." "work." "oss." ])
+        && builtins.all (c: d.rules.${c} == "allow") [ "default.repo.read" "default.pulls.read" "default.checks.read" "default.actions.read" "default.search" "work.repo.read" "oss.pulls.read" ]
         && d.unclassified == "deny"
         && builtins.elem { git = { ref = "refs/heads/{main,master}"; service = "receive-pack"; }; kind = "git"; host = "{github.com,api.github.com,uploads.github.com}"; }
-          d.capabilities."code.push.default".match
+          d.capabilities."default.code.push.default".match
         && builtins.all (m: m.host == "ghe.example.com") d.capabilities."work.pulls.write".match
-        && d.capabilities."pulls.write".tools or [ ] != [ ] && !(d.capabilities."work.pulls.write" ? tools)
+        && d.capabilities."default.pulls.write".tools or [ ] != [ ] && !(d.capabilities."work.pulls.write" ? tools)
       then [ ] else [ "github standard + read-only, per connection: ${builtins.toJSON d}" ])
     ++ (if res.configMaps ? scooter-permissions-gitlab then [ "gitlab enforces permissions with no layer chosen" ] else [ ])
     ++ (let r = (sysEval { contribs.gitlab.permissions.profile = [ "standard" "read-only" ]; }).config.kubernetes.resources;
@@ -1739,6 +1739,12 @@ let
     (contribEnvValue (deployEnv (evalPlatform {
       module = { lib, ... }: { imports = [ ./kubenix-config.nix ]; contribs.github.profiles = lib.mkForce profiles; };
     }).config.kubernetes.resources "agent-broker") "GITHUB_PROFILES") true)).success;
+  githubPermsRender = perms:
+    let r = (evalPlatform {
+      module = { ... }: { imports = [ ./kubenix-config.nix ]; contribs.github.permissions = perms // { profile = [ "standard" ]; }; };
+    }).config.kubernetes.resources; in
+    (builtins.tryEval (builtins.deepSeq
+      [ (contribEnvValue (deployEnv r "agent-broker") "GITHUB_PROFILES") r.configMaps.scooter-permissions-github.data ] true)).success;
   githubProfilesProblems =
     let
       secretOf = n: map (e: e.valueFrom.secretKeyRef or null) (builtins.filter (e: e.name == n) brokerEnv);
@@ -1771,8 +1777,12 @@ let
       { why = "a profile with neither App nor token"; profiles.a = { host = "ghe.example.com"; }; }
       { why = "a profile with both App and token"; profiles.a = ghes // { appId = "1"; privateKeySecret.name = "k"; }; }
       { why = "an App key without appId"; profiles.a = { host = "ghe.example.com"; privateKeySecret.name = "k"; }; }
-      { why = "a profile named after a capability area"; profiles.pulls = ghes; }
     ]
+    ++ (if githubPermsRender { rules."pulls.merge" = "deny"; } then [ "github.permissions: a bare `pulls.merge` rule should fail the render" ] else [ ])
+    ++ (if githubPermsRender { rules."default.pulls.merge" = "deny"; catalog."deploy.run" = {
+          description = "Dispatch the deploy workflow"; profiles = [ "work" ];
+          match = [ { method = "POST"; repoPath = "/actions/workflows/*/dispatches"; } ]; }; rules."work.deploy.run" = "ask"; } then [ ]
+        else [ "github.permissions: a per-connection rule and a catalog entry for one profile failed the render" ])
     # The Python tests load this rendering, so they test what ships.
     ++ (let got = import ../contrib/github/tests/profiles-catalog.nix { lib = nixpkgsLib; }; in
         if got == builtins.fromJSON (builtins.readFile ../contrib/github/tests/profiles-catalog.json) then [ ]

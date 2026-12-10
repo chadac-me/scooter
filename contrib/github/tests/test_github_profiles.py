@@ -128,12 +128,12 @@ async def test_the_root_forge_policy_checks_every_connection(two_hosts, monkeypa
 
 # --- permissions: one catalog per connection ------------------------------------
 
-# contribs.github.permissions with a `work` profile on GHES, per shipped stack (examples/check.nix keeps it current).
-CATALOG = {
-    name: Permissions.from_json("github", doc)
-    for name, doc in json.loads((Path(__file__).parent / "profiles-catalog.json").read_text()).items()
-}
+# contribs.github.permissions with `work` and `partner` GHES profiles (examples/check.nix keeps it current).
+_RENDERED = json.loads((Path(__file__).parent / "profiles-catalog.json").read_text())
+CATALOG = {name: Permissions.from_json("github", _RENDERED[name]) for name in ("standard", "standard+read-only")}
+EXAMPLES = {name: Permissions.from_json("github", doc) for name, doc in _RENDERED["examples"].items()}
 D = GitHubDialect()
+PARTNER = "ghe.partner.example"
 
 
 def _dotcom(method: str, path: str, **kw):
@@ -147,12 +147,12 @@ def _ghes(method: str, path: str, **kw):
 @pytest.mark.parametrize(
     ("req", "caps"),
     [
-        (_dotcom("POST", "/repos/o/r/pulls"), ["pulls.write"]),
+        (_dotcom("POST", "/repos/o/r/pulls"), ["default.pulls.write"]),
         (_ghes("POST", "/api/v3/repos/o/r/pulls"), ["work.pulls.write"]),
         (_ghes("PUT", "/api/v3/repos/o/r/pulls/3/merge"), ["work.pulls.merge", "work.pulls.write"]),
         (_ghes("POST", "/api/graphql", graphql=("mutation", "mergePullRequest")), ["work.pulls.merge"]),
         (request("POST", "https://github.com/o/r.git/git-receive-pack", dialect=D, git=True, pushes=("refs/heads/x",)),
-         ["code.push"]),
+         ["default.code.push"]),
     ],
 )
 def test_a_request_is_classified_by_its_connection(req, caps):
@@ -163,6 +163,7 @@ def test_a_request_is_classified_by_its_connection(req, caps):
     ("req", "standard", "read_only"),
     [
         (_ghes("GET", "/api/v3/repos/o/r/pulls/3"), "allow", "allow"),
+        (_ghes("GET", "/api/v3/repos/o/r/check-suites/5"), "allow", "allow"),
         (_ghes("POST", "/api/v3/repos/o/r/issues/3/comments"), "allow", "deny"),
         (_ghes("PATCH", "/api/v3/repos/o/r"), "deny", "deny"),
         (_ghes("POST", "/api/v3/orgs/acme/teams"), "deny", "deny"),
@@ -178,7 +179,54 @@ def test_the_shipped_layers_reach_each_profile(req, standard, read_only):
 
 def test_tools_stay_on_the_root_capabilities():
     tooled = {c.id for c in CATALOG["standard"].capabilities if c.tools}
-    assert tooled and not any(c.startswith("work.") for c in tooled)
+    assert tooled and all(c.startswith("default.") for c in tooled)
+
+
+def _partner(method: str, path: str, **kw):
+    return request(method, f"https://{PARTNER}{path}", dialect=D, git=True, api_prefixes=("/api/",), **kw)
+
+
+def _push(host: str, ref: str):
+    return request("POST", f"https://{host}/o/r.git/git-receive-pack", dialect=D, git=True, via="forge-proxy", pushes=(ref,))
+
+
+@pytest.mark.parametrize(
+    ("example", "req", "effect"),
+    [
+        # github.com as usual; nothing is written on GHES.
+        ("ghes-read-only", _dotcom("POST", "/repos/o/r/pulls"), "allow"),
+        ("ghes-read-only", _ghes("GET", "/api/v3/repos/o/r/pulls/3"), "allow"),
+        ("ghes-read-only", _ghes("POST", "/api/v3/repos/o/r/pulls"), "deny"),
+        ("ghes-read-only", _push(GHES, "refs/heads/feature"), "deny"),
+        ("ghes-read-only", _partner("POST", "/api/v3/repos/o/r/pulls"), "allow"),
+        # Writes on GHES wait for an approver.
+        ("ghes-ask", _ghes("POST", "/api/v3/repos/o/r/issues/3/comments"), "ask"),
+        ("ghes-ask", _push(GHES, "refs/heads/feature"), "ask"),
+        ("ghes-ask", _ghes("PUT", "/api/v3/repos/o/r/pulls/3/merge"), "ask"),
+        ("ghes-ask", _push(GHES, "refs/heads/main"), "deny"),
+        ("ghes-ask", _dotcom("POST", "/repos/o/r/issues/3/comments"), "allow"),
+        # The partner's GHES: PRs yes, merges and issues no.
+        ("partner-contributor", _partner("POST", "/api/v3/repos/o/r/pulls"), "allow"),
+        ("partner-contributor", _partner("PUT", "/api/v3/repos/o/r/pulls/3/merge"), "deny"),
+        ("partner-contributor", _partner("POST", "/api/v3/repos/o/r/issues"), "deny"),
+        ("partner-contributor", _ghes("PUT", "/api/v3/repos/o/r/pulls/3/merge"), "allow"),
+        # GHES writes only through the github_* tools.
+        ("ghes-tools-only", _ghes("POST", "/api/v3/repos/o/r/issues/3/comments"), "deny"),
+        ("ghes-tools-only", _ghes("POST", "/api/v3/repos/o/r/issues/3/comments", via="mcp", tool="github_comment"), "allow"),
+        ("ghes-tools-only", _dotcom("POST", "/repos/o/r/issues/3/comments"), "allow"),
+        # A catalog entry of the deployment's own, on one profile.
+        ("ghes-deploy", _ghes("POST", "/api/v3/repos/acme/deploy/actions/workflows/deploy.yml/dispatches"), "ask"),
+        ("ghes-deploy", _ghes("POST", "/api/v3/repos/acme/deploy/actions/workflows/lint.yml/dispatches"), "allow"),
+        ("ghes-deploy", _dotcom("POST", "/repos/acme/deploy/actions/workflows/deploy.yml/dispatches"), "allow"),
+    ],
+)
+def test_the_documented_examples(example, req, effect):
+    assert EXAMPLES[example].effect(req).effect == effect
+
+
+def test_a_catalog_entry_reaches_only_its_profiles():
+    ids = {c.id for c in EXAMPLES["ghes-deploy"].capabilities}
+    assert "work.deploy.run" in ids and not {"default.deploy.run", "partner.deploy.run"} & ids
 
 
 # --- the tools --------------------------------------------------------------------
