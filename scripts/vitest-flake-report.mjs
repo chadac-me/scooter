@@ -1,9 +1,6 @@
 #!/usr/bin/env node
-// vitest-flake-report.mjs — merge the vitest JSON reports of a `flake-runner: vitest`
-// focused run (one per repetition, see scripts/flake-focus-vitest.sh) into the
-// Playwright JSON shape scripts/flake-focus-report.mjs reads, so a vitest flake gets
-// the same verdict, control comparison and PR comment as a Playwright one.
-//
+// Merge one vitest JSON report per repetition into the Playwright JSON shape that
+// scripts/flake-focus-report.mjs reads.
 // Usage: node scripts/vitest-flake-report.mjs <run-1.json> [<run-2.json> …] > report.json
 
 import { readFileSync } from "node:fs";

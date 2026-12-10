@@ -23,11 +23,9 @@
 #                            alone even when specs are named (the bigger default
 #                            budget), `contention` requires specs
 #
-# `flake-runner: vitest` points the fast job at a vitest test instead of a
-# Playwright one. Vitest collects every project's files before it can filter by
-# name, so `flake-specs:` is required there and names the files to run;
-# `flake-test:` becomes the `-t` filter, and only `flake-mode: contention` drops
-# it to run those files whole. The full target is Playwright-only.
+# `flake-runner: vitest` (fast job only): `flake-specs:` is required and names the
+# files, since vitest collects every project before filtering; `flake-test:` is the
+# `-t` filter, which `flake-mode: contention` drops.
 #
 # The two repeat keys are deliberately per-target: a repetition on the fast stack
 # is a browser against fakes, while a full one boots a real sandbox pod on the
@@ -99,9 +97,8 @@ fi
 echo "Focused flake runner: '$runner'"
 echo "runner=$runner" >>"$GITHUB_OUTPUT"
 
-# Optional `flake-specs:` line, sanitised to `test/e2e/*.spec.ts` tokens (any
-# non-e2e `*.spec|test.ts|mjs` under vitest) so a malformed body cannot inject
-# shell args or reach outside the checkout.
+# Optional `flake-specs:` line, sanitised to spec paths inside the checkout so a
+# malformed body cannot inject shell args.
 specs_raw="$(pr_key 'flake-specs')"
 specs=""
 if [[ -n "$specs_raw" ]]; then

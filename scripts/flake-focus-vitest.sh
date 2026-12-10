@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
-# Run a `flake-runner: vitest` focused flake check (see the `flake-focus` job in
-# .github/workflows/ci.yml): FLAKE_SPECS ×FLAKE_REPEAT under vitest, filtered by
-# `-t FLAKE_PATTERN` unless FLAKE_MODE=contention, merged into one Playwright-shaped
-# report at $1 for scripts/flake-focus-report.mjs. Runs from the current directory,
-# so the control can call it from a worktree of the base commit.
-#
-# Exits 1 when any repetition failed, like the Playwright steps it stands in for.
+# The `flake-runner: vitest` run of the `flake-focus` job: FLAKE_SPECS ×FLAKE_REPEAT
+# (with `-t FLAKE_PATTERN` unless contention) from the current directory, merged
+# into a Playwright-shaped report at $1. Exits 1 if any repetition failed.
 set -uo pipefail
 
 out="$1"
