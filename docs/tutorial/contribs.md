@@ -229,7 +229,8 @@ contribs.aws = {
 ```
 
 By default every grant needs a person to approve it in the conversation (the
-`guarded` profile). `permissions` decides, for each part of a grant, whether it's
+`guarded` profile). An account's own `profile` replaces `permissions.profile` for it,
+say `accounts.dev.profile = [ "standard" ];` while the rest stay `guarded`. `permissions` decides, for each part of a grant, whether it's
 granted at once (`allow`), needs a person (`ask`) or is refused (`deny`), and how
 long it lasts (`ttl`). A `forAccounts` layer applies rules to some accounts only:
 

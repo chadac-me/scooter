@@ -26,14 +26,15 @@ let
       stale = builtins.filter (k: a ? ${k}) retired;
       approvers = lib.findFirst (l: l != [ ]) [ ] [ a.approvers ccfg.permissions.approvers defaultApprovers ];
       undeclared = builtins.filter isUndeclared approvers;
-      doc = perms.renderWith { inherit defaultApprovers roles; account = alias; inherit (a) approvers; } "aws" ccfg.permissions [ ];
+      own = if a.profile == null then ccfg.permissions else ccfg.permissions // { inherit (a) profile; };
+      doc = perms.renderWith { inherit defaultApprovers roles; account = alias; inherit (a) approvers; } "aws" own [ ];
       long = builtins.filter (t: t.ttl > maxTtl) (ttls doc);
     in
     if stale != [ ] then throw "${where}: ${lib.concatStringsSep ", " stale} are gone; write contribs.aws.permissions rules instead (a forAccounts layer for this account's own)"
     else if undeclared != [ ] then throw "${where}: approver `${builtins.head undeclared}` is not a role in scooter.roles"
     else if doc == null then throw "${where}: no contribs.aws.permissions layer applies to it, so nothing could be granted"
     else if long != [ ] then throw "contribs.aws.permissions: `${(builtins.head long).id}` on ${alias} lasts longer than roleTtlHours (${toString ccfg.roleTtlHours}h)"
-    else a // { inherit approvers; permissions = doc; };
+    else builtins.removeAttrs a [ "profile" ] // { inherit approvers; permissions = doc; };
 in
 if setRetired != [ ] then
   throw ''

@@ -50,6 +50,18 @@ let
       lib.all (c: c ? description) (builtins.attrValues (p "dev-api").capabilities);
     "the unclassified ask gets approvers like a rule" = (p "prod-api").unclassified.approvers == [ "oncall@x" ];
 
+    "an account's profile replaces the default" =
+      let o = eval { accounts = { a = acct; b = acct // { profile = [ "standard" ]; }; c = acct // { profile = "standard"; }; }; }; in
+      o.a.permissions.rules.read.effect == "ask" && o.b.permissions.rules.read.effect == "allow"
+      && o.c.permissions.rules.read.effect == "allow" && !(o.b ? profile);
+    "top-level rules apply over an account's profile" =
+      (eval { accounts.a = acct // { profile = [ "standard" ]; }; permissions.rules.read = "deny"; }).a.permissions.rules.read == "deny";
+    "forAccounts layers in an account's profile still filter" =
+      let o = eval {
+        accounts = { prod-x = acct // { profile = [ "guarded" "devread" ]; }; dev-x = acct // { profile = [ "guarded" "devread" ]; }; };
+        permissions.profiles.devread = { forAccounts = [ "dev-*" ]; rules.read = "allow"; };
+      }; in o.dev-x.permissions.rules.read == "allow" && o.prod-x.permissions.rules.read.effect == "ask";
+    "an account profile naming an unknown profile fails" = fails { accounts.a = acct // { profile = [ "nope" ]; }; };
     "a retired account key fails" = fails { accounts.a = acct // { ruleSets = [ "read-only" ]; }; };
     "auto_approve_read_only fails" = fails { accounts.a = acct // { auto_approve_read_only = true; }; };
     "defaultApprovers fails, pointing at permissions.approvers" = fails { defaultApprovers = [ "z@x" ]; accounts.a = acct; };

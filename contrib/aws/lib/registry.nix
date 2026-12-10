@@ -6,6 +6,15 @@ let
 
   accountType = types.submodule {
     freeformType = types.attrsOf types.anything;
+    options.profile = mkOption {
+      type = types.nullOr (types.coercedTo types.str lib.toList (types.listOf types.str));
+      default = null;
+      example = [ "standard" ];
+      description = ''
+        The `permissions.profiles` in force on this account, in place of `permissions.profile`.
+        `null` uses `permissions.profile`. Top-level `permissions.rules` still apply on top.
+      '';
+    };
     options.approvers = mkOption {
       type = types.listOf types.str;
       default = [ ];

@@ -334,10 +334,12 @@
       enabled = true;
       description = "Sandbox account for safe read-only exploration (S3, logs).";
       approvers = [ "role:approvers" ];
+      # This account's profiles, in place of permissions.profile.
+      profile = [ "standard" "read-only" ];
     };
-    # Reads only; a prod-* account asks for everything.
+    # Other accounts: everything asks, and prod-* for at most an hour.
     aws.permissions.profile = [
-      "standard" "read-only"
+      "guarded"
       { forAccounts = [ "prod-*" ]; rules."*" = { effect = "ask"; ttl = "1h"; }; }
     ];
 
