@@ -15,7 +15,7 @@ triggers:
 # Airflow (scooter-airflow)
 
 The broker calls Airflow's stable REST API (`/api/v1`) as the user, adding their
-signed-in session; send no cookie or token. The deployment's permissions decide what
+credential; send no cookie or token. The deployment's permissions decide what
 you may do: by default reads go through, and writes need a person's approval.
 
 ```bash
@@ -43,13 +43,12 @@ Query strings pass through. Over HTTPS, the Airflow URL itself works too
 | status | meaning |
 |--------|---------|
 | 403 | denied, or waiting on approval (`ask:`; `X-Scooter-Policy`) |
-| 302, or an HTML page | the session expired and no new one arrived |
-| 401 | no session, or an expired one |
+| 401 | no credential, or an expired one |
 | 404 | no such DAG, run or task |
 
-An expired session may make the broker ask the user to sign in again in their browser,
-then retry once, so a first request after a quiet spell can take a few minutes. If it
-still fails, the user did not sign in: report it and stop retrying.
+An expired credential may make the broker ask the user to sign in again, then retry
+once, so a first request after a quiet spell can take a few minutes. If it still fails,
+report it and stop retrying.
 
 ## Recipes
 

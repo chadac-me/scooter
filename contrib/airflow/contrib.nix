@@ -1,5 +1,4 @@
-# Airflow's REST API as the signed-in user: a tokenproxy preset, so no
-# Python. The session is a browser's, kept current off-cluster (see the skill).
+# Airflow's REST API as the user: a tokenproxy preset, so no Python.
 { lib, ... }:
 let
   inherit (lib) mkOption types;
@@ -26,17 +25,14 @@ in
             stable REST API (`/api/v1`). Empty leaves the provider off.
           '';
         };
-        sessionSecret = mkOption {
+        tokenSecret = mkOption {
           type = types.str;
-          default = "airflow-session";
+          default = "airflow-token";
           description = ''
-            Secret in the broker namespace whose key `session` is a signed-in browser
-            session as JSON headers, e.g. `{"Cookie": "session=…", "User-Agent": "…"}`.
-            For an Airflow behind single sign-on with no service account, something outside
-            the cluster copies them from the user's browser; a gateway that binds the session
-            to the browser needs its `User-Agent` too. Re-read on every request. With
-            scooter-local's `local.refresh`, an expired session (a 401, or a redirect to sign
-            in) makes the broker ask the host for a new one and retry once.
+            Secret in the broker namespace whose key `token` the broker sends as
+            `Authorization: Bearer`: an Airflow 3 JWT (from `/auth/token`) or an API token
+            your auth manager issues. Re-read on every request. For other auth, set
+            `tokenproxy.credential` (e.g. `kind = "basic"`, or a contrib's `source`).
           '';
         };
       };
@@ -48,9 +44,8 @@ in
           inherit (config) url;
           apiPrefixes = [ "${base}/api/v1/" ];
           credential = {
-            kind = "multi-header";
-            browserSession = true;
-            secret = { name = config.sessionSecret; key = "session"; };
+            kind = lib.mkDefault "bearer";
+            secret = lib.mkDefault { name = config.tokenSecret; key = "token"; };
           };
         };
         # Every request is classified; the rules, not the proxy, decide what an agent may do.

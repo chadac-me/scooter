@@ -1628,7 +1628,7 @@ let
     ++ (if (tokenproxyCfg.airflow or null) == {
           url = "https://airflow.example.com/team"; apiPrefixes = [ "/team/api/v1/" ];
           methods = null;
-          credential = { kind = "multi-header"; headerName = null; browserSession = true; };
+          credential = { kind = "bearer"; headerName = null; };
         } then [ ]
         else [ "broker.env.TOKENPROXY_PROVIDERS lacks the airflow preset: ${builtins.toJSON (tokenproxyCfg.airflow or null)}" ])
     ++ (let d = builtins.fromJSON (res.configMaps.scooter-permissions-airflow.data."airflow.json" or "null"); in
