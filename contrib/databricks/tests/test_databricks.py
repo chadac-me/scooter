@@ -162,3 +162,11 @@ def test_local_refresh_asks_the_host_for_the_workspace_key(mod, monkeypatch):
     # No refresh URL: it never asks, like a plain file.
     monkeypatch.delenv("CREDENTIAL_REFRESH_URL")
     assert registry._REGISTRY["databricks_dev"]().credential.endpoint == ""
+
+
+def test_a_pat_workspace_never_asks_the_host(mod, monkeypatch):
+    monkeypatch.setenv("CREDENTIAL_REFRESH_URL", "http://host.example.com:47321")
+    monkeypatch.setenv("CREDENTIAL_REFRESH_CONTRIBS", '["databricks"]')
+    monkeypatch.setenv("DATABRICKS_PAT", '["dev"]')
+    assert type(registry._REGISTRY["databricks_dev"]().credential).__name__ == "FileTokenSource"
+    assert registry._REGISTRY["databricks_uat"]().credential.endpoint.endswith("/databricks-tokens/uat")

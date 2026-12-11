@@ -142,7 +142,7 @@ def _register(name: str) -> None:
         s = DatabricksSettings()
         return workspace_provider(name, s.workspaces[name], s.databricks_tokens_dir, s.agent_host_url, gate(ctx, s),
                                   s.apps.get(name), forge=name not in s.path_only,
-                                  tokens_secret=s.databricks_tokens_secret if s.refresh else "")
+                                  tokens_secret=s.databricks_tokens_secret if s.refreshes(name) else "")
 
     factory.__name__ = f"databricks_{name.replace('-', '_')}"
     register_provider(factory)
