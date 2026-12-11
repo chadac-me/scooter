@@ -286,9 +286,6 @@ A Databricks workspace that allows personal access tokens can use one instead, w
 `contribs.databricks.workspaces.<name>.auth = "pat"` and a `command` (or `file`) that
 reads it and no `login`. The broker never asks for a new PAT.
 
-A Snowflake session token comes from a connector sign-in. A `command` that signs in with
-`authenticator = "externalbrowser"` opens the browser itself, so it needs no `login`.
-
 Keep it running next to `up`. On macOS, Docker Desktop and colima forward
 `host.k3d.internal` to the Mac's loopback, where the refresher listens:
 
