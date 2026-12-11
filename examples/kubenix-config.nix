@@ -255,6 +255,7 @@
     };
 
     # Opt in: `enable` defaults false, so a deployment names what it ships.
+    airflow.enable = true;
     atlassian.enable = true;
     aws.enable = true;
     ask-user.enable = true;
@@ -455,6 +456,13 @@
     # Jenkins behind SSO: read-only unless allowWrites, on a session cookie the
     # deployment keeps signed in off-cluster (Secret jenkins-session, key cookie).
     jenkins.url = "https://jenkins.example.com";
+
+    # Airflow's REST API, read-only, on a browser session kept current off-cluster
+    # (Secret airflow-session, key session).
+    airflow = {
+      url = "https://airflow.example.com/team";
+      sessionSecret = "airflow-session";
+    };
 
     # Kanban: new boards' stages, and when stale cards get reminders.
     kanban = {
