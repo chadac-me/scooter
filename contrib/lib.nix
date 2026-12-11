@@ -19,4 +19,13 @@ rec {
     inherit description;
   } // lib.optionalAttrs nullable { default = null; }
     // lib.optionalAttrs (example != null) { inherit example; });
+
+  # Effects at one priority: mixin denies use 100, guards 1000.
+  pinned = priority: lib.mapAttrs (_: effect: { inherit effect priority; });
+
+  # A shipped permissions layer whose every effect a deployment may override.
+  permissionLayer = { rules, unclassified }: {
+    rules = lib.mapAttrs (_: lib.mkDefault) rules;
+    unclassified = lib.mkDefault unclassified;
+  };
 }

@@ -76,13 +76,15 @@ class HttpProxy(Transport):
                         f"{upstream}/{path}",
                         headers=headers,
                         content=body or None,
-                        params=dict(request.query_params),
+                        # multi_items keeps repeated keys such as Airtable's fields[].
+                        params=request.query_params.multi_items(),
                     )
 
                 outbound = build()
                 forge_req = api_forge_request(
                     provider, identity, via="http-proxy",
                     method=request.method, url=outbound.url, body=body,
+                    content_type=request.headers.get("content-type", ""),
                 )
                 if forge_req is not None:
                     decision = await enforce(provider.forge_policy, forge_req)

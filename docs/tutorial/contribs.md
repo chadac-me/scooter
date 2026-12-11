@@ -87,6 +87,93 @@ exactly which repos it can reach.
     contribs.github.commentSignature = "— ExampleBot";
     ```
 
+7. To reach another GitHub host, or one more account through a different App or
+   token, add a **profile**. A profile takes the same connection options as the root
+   (`host`, `appId`/`privateKeySecret` or `tokenSecret`, `installationId`, `owners`,
+   `userAuth`). `git`, `gh` and the `github_*` tools then reach every
+   profile's host. Webhooks, `commitAs`, `commentSignature` and `prNotifications`
+   stay with the root for now.
+
+    ```bash
+    kubectl -n scooter create secret generic ghes-app-key --from-file=private-key=ghes-app.pem
+    kubectl -n scooter create secret generic oss-pat --from-literal=token=ghp_...
+    ```
+
+    ```nix
+    contribs.github.profiles = {
+      # A GitHub Enterprise Server on its own App.
+      work = { host = "github.example.com"; appId = "12"; privateKeySecret.name = "ghes-app-key"; };
+      # One more github.com org, on a personal access token.
+      oss = { host = "github.com"; owners = [ "my-oss-org" ]; tokenSecret.name = "oss-pat"; };
+    };
+    ```
+
+    `contribs.github.permissions` has each capability once per connection, matched on
+    its host: the root's as `default.pulls.write`, profile `work`'s as `work.pulls.write`.
+    The shipped `standard` and `read-only` layers cover every connection, and a rule can
+    single one out. Some sets for a `work` and a `partner` GHES profile (each is tested
+    in `contrib/github/tests/permission-examples.nix`):
+
+    ```nix
+    # github.com as usual; nothing is written on GHES.
+    contribs.github.permissions = {
+      profiles.work-read-only.rules = {
+        "work.*.write" = "deny"; "work.code.push*" = "deny"; "work.pulls.merge" = "deny"; "work.actions.run" = "deny";
+      };
+      profile = [ "standard" "work-read-only" ];
+    };
+
+    # Writes on GHES wait for an approver; each merge is approved on its own.
+    contribs.github.permissions = {
+      profile = [ "standard" ];
+      rules = {
+        "work.*.write" = { effect = "ask"; ttl = "1h"; approvers = [ "role:approvers" ]; };
+        "work.code.push" = { effect = "ask"; ttl = "1h"; approvers = [ "role:approvers" ]; };
+        "work.pulls.merge" = { effect = "ask"; ttl = "5m"; approvers = [ "role:approvers" ]; selfApprove = false; };
+      };
+    };
+
+    # A partner's GHES: open and update PRs, never merge them or touch issues.
+    contribs.github.permissions = {
+      profile = [ "standard" ];
+      rules = { "partner.pulls.merge" = "deny"; "partner.issues.write" = "deny"; };
+    };
+
+    # GHES comments and reviews only through the github_* tools, not raw `gh api`.
+    contribs.github.permissions = {
+      profile = [ "standard" ];
+      rules."work.*.write".via = [ "mcp" ];
+    };
+    ```
+
+    `permissions.catalog` holds the capabilities before they are named per connection.
+    Add your own there; `profiles` (globs, `default` being the root) says which
+    connections get it:
+
+    ```nix
+    contribs.github.permissions = {
+      catalog."deploy.run" = {
+        description = "Dispatch the deploy workflow";
+        match = [ { method = "POST"; repo = "acme/deploy"; repoPath = "/actions/workflows/deploy.yml/dispatches"; } ];
+        profiles = [ "work" ];
+      };
+      profile = [ "standard" ];
+      rules."work.deploy.run" = { effect = "ask"; ttl = "15m"; approvers = [ "role:approvers" ]; };
+    };
+    ```
+
+    Connections that share a host (split by `owners`) match the same requests, so
+    the strictest of their rules applies to both.
+
+   With `userAuth` on a profile, Settings → GitHub offers to link an account there
+   too, and that profile's requests use it. Its App's callback URL is
+   `https://<ingress host>/contrib-api/github/<profile>/callback`.
+
+   When several connections share a host, each request goes to the connection
+   whose `owners` lists the account it names, else to the one with no `owners`.
+   The render fails if two of them could claim the same request. A token needs the
+   `workflow` scope to push commits that touch `.github/workflows`.
+
 ## GitLab
 
 GitLab uses a token: a personal, group or project access token with the `api` scope.
@@ -221,16 +308,46 @@ contribs.aws = {
     enabled = true;
     # The agent reads this to pick the right account, so always set it.
     description = "Sandbox account for read-only exploration (S3, CloudWatch logs).";
-    # Grant read-only requests without a human (secret reads still need one).
-    ruleSets = [ "read-only" ];
   };
+
+  # Grant reads without a human; writes and secret reads still need one.
+  permissions.profile = [ "standard" ];
+};
+```
+
+By default every grant needs a person to approve it in the conversation (the
+`guarded` profile). `permissions` decides, for each part of a grant, whether it's
+granted at once (`allow`), needs a person (`ask`) or is refused (`deny`), and how
+long it lasts (`ttl`). Each account has its own capabilities, named
+`<alias>.<capability>` (`sandbox.read`, `sandbox.write`, …), so a rule on one
+account's capability leaves the rest alone:
+
+```nix
+contribs.aws.permissions.rules = {
+  "sandbox.read" = { effect = "allow"; ttl = "8h"; };
+  "sandbox.write" = "deny";
+};
+```
+
+`permissions.catalog` adds capabilities of your own, named per account the same
+way, so you can carve out something narrower than `write`:
+
+```nix
+contribs.aws.permissions = {
+  catalog."reports.upload" = {
+    description = "Upload reports";
+    actions = [ "s3:PutObject" ];
+    resources = [ "arn:aws:s3:::acme-reports/*" ];
+    accounts = [ "prod-*" ];
+  };
+  # Above write's ask, so uploads to that bucket go through at once.
+  rules."prod-api.reports.upload" = { effect = "allow"; ttl = "1h"; priority = 10; };
 };
 ```
 
 The [`accounts` option](../reference/options/index.md) documents every per-account
 field, including `allowed_policy` (the ceiling on what can ever be granted) and
-`ruleSets` (what's granted without approval; secret reads always need one by
-default).
+`approvers` (who answers this account's asks).
 
 ## Atlassian (Jira and Confluence) and Airtable
 

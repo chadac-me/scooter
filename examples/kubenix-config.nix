@@ -235,6 +235,17 @@
         apiPrefixes = [ "/v1/" ];
         credential = { kind = "header"; headerName = "X-Api-Key"; secret = { name = "billing-token"; key = "api-key"; }; };
       };
+      # Reads, plus invoice drafts; refunds never. Anything else is denied.
+      permissions = {
+        capabilities = {
+          "invoices.read" = { description = "Read invoices"; match = [ { method = "GET"; path = "/v1/invoices/**"; } ]; };
+          "invoices.draft" = { match = [ { method = "POST"; path = "/v1/invoices"; params.status = "draft"; } ]; };
+          "refunds.create" = { match = [ { method = "POST"; path = "/v1/refunds/**"; } ]; };
+        };
+        profiles.reader.rules."invoices.*" = "allow";
+        profile = [ "reader" ];
+        rules."refunds.*" = "deny";
+      };
     };
     # One in the cluster that trusts the network: plain http, no token, no Secret, reads only.
     inventory = {
@@ -279,13 +290,13 @@
     # Kubernetes: people approve each write, exec and Secret read.
     k8s = {
       enable = true;
-      clusters.home = {
-        auth.inCluster.clusterRoles = [ "view" "edit" ];
-        grants.enable = true;
-      };
-      clusters.prod = {
-        auth.kubeconfig.secret.name = "k8s-prod-kubeconfig";
-        approvers = [ "admin@example.com" ];
+      clusters.home.auth.inCluster.clusterRoles = [ "view" "edit" ];
+      clusters.prod.auth.kubeconfig.secret.name = "k8s-prod-kubeconfig";
+      # "standard" by default; prod's approvals go to an admin.
+      permissions.rules = let admin = { effect = "ask"; ttl = "1h"; approvers = [ "admin@example.com" ]; }; in {
+        "prod.write*" = admin;
+        "prod.secrets.read" = admin;
+        "prod.exec" = admin // { via = [ "mcp" ]; };
       };
     };
 
@@ -322,8 +333,21 @@
       broker_role_arn = "arn:aws:iam::123456789012:role/agent-token-broker-base";
       enabled = true;
       description = "Sandbox account for safe read-only exploration (S3, logs).";
-      ruleSets = [ "read-only" ];
       approvers = [ "role:approvers" ];
+    };
+    aws.accounts.prod-api = {
+      account_id = "210987654321";
+      broker_role_arn = "arn:aws:iam::210987654321:role/agent-token-broker-base";
+      enabled = true;
+      description = "Production account for the API service.";
+    };
+    # "guarded" asks for everything; these rules narrow single accounts.
+    aws.permissions.rules = {
+      # readonly-sandbox: reads at once, the rest refused.
+      "readonly-sandbox.*" = "deny";
+      "readonly-sandbox.read" = { effect = "allow"; ttl = "8h"; };
+      # prod-api: writes need an approver and last half an hour.
+      "prod-*.write" = { effect = "ask"; ttl = "30m"; approvers = [ "role:approvers" ]; };
     };
 
     # Both search providers: not exclusive, one tool each.
@@ -387,6 +411,15 @@
       installationId = "7890123";
       owners = [ "my-user" "my-org" ];
       privateKeySecret = { name = "github-app-key"; key = "private-key"; };
+      # More connections: a GitHub Enterprise Server on a personal access token, and
+      # one more github.com org on its own token.
+      profiles.work = {
+        host = "ghe.example.com";
+        tokenSecret = { name = "ghes-pat"; key = "token"; };
+        # Users link their GHES account too, with a pasted PAT (no clientId).
+        userAuth.enable = true;
+      };
+      profiles.oss = { host = "github.com"; owners = [ "my-oss-org" ]; tokenSecret = { name = "oss-pat"; key = "token"; }; };
       # Appended to the agent's comments, so they read apart from the user's.
       commentSignature = "— ExampleBot";
       # Users link their own GitHub account on Settings → GitHub.

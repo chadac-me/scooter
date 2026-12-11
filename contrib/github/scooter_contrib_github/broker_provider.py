@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from scooter_broker_lib import ssh_keys
 from scooter_broker_lib.autolink import Link, rule
 from scooter_broker_lib.commit_identity import Person, register_commit_identity
@@ -9,18 +11,20 @@ from scooter_broker_lib.context import BrokerContext
 from scooter_broker_lib.forge import ForgeHosts, load_policy
 from scooter_broker_lib.identity_links import IdentityLinks
 from scooter_broker_lib.registry import register_provider
-from scooter_broker_lib.types import Provider
+from scooter_broker_lib.types import CredentialSource, Provider
 from scooter_broker_lib.sources.static_token import StaticTokenSource
 from scooter_broker_lib.sources.user_first import UserFirstSource
 from scooter_broker_lib.transports.http_proxy import HttpProxy
 from scooter_broker_lib.transports.mcp_tools import McpTools
 
-from .config import GitHubSettings
+from .config import Connection, GitHubSettings
 from .forge import GitHubDialect, api_base, forge_hosts
 from .github_app import GitHubAppSource
+from .connections import Connections, Route
 from .mcp_tools import github_mcp_server
 from . import user_auth
 
+logger = logging.getLogger(__name__)
 
 # Auto-link the PRs and issues an agent creates via the proxy; the create responses carry `html_url` and `title`.
 _GITHUB_LINK_RULES = [
@@ -55,37 +59,39 @@ _GITHUB_GRAPHQL_LINK_RULES = {
 def github(ctx: BrokerContext | None = None) -> Provider:
     # Read at build time, like every provider factory.
     settings = GitHubSettings()
-    upstream = api_base(settings.github_host)
-    if settings.github_app_id and settings.github_app_private_key:
-        credential = GitHubAppSource(
-            app_id=settings.github_app_id,
-            private_key=settings.github_app_private_key,
-            installation_id=settings.github_app_installation_id,
-            owners=settings.app_owners,
-            api_base=upstream,
-        )
-        enabled = True
-    elif settings.github_token:
-        credential = StaticTokenSource(token=settings.github_token)
-        enabled = True
-    else:
-        credential = StaticTokenSource(token="")
-        enabled = False
+    upstream = api_base(settings.host)
+    root, *profiles = settings.connections()
+    credential = _source(root)
 
     transports: list = []
-    bot = user_auth.GitHubBot(credential, settings.github_host) if isinstance(credential, GitHubAppSource) else None
-    auth = _user_auth(settings, ctx) if enabled else None
-    if auth is not None:
-        credential = UserFirstSource(resolver=ctx.owners, user_credential=auth.credential, fallback=credential)
-        transports.append(auth)
-    if enabled:
+    bot = user_auth.GitHubBot(credential, settings.host) if isinstance(credential, GitHubAppSource) else None
+    routes: list[Route] = []
+    auths: list[user_auth.UserAuth] = []
+    for c in (root, *profiles):
+        if not c.enabled and not c.is_root:
+            logger.warning("contribs.github.profiles.%s: no App key or token; leaving it out", c.name)
+            continue
+        source = credential if c.is_root else _source(c)
+        auth = _user_auth(settings, ctx, c) if c.enabled else None
+        if auth is not None:
+            source = UserFirstSource(resolver=ctx.owners, user_credential=auth.credential, fallback=source)
+            auths.append(auth)
+        routes.append(Route(c, source))
+    if auths:
+        transports += [*auths, user_auth.LinkableConnections([
+            {"name": a.connection, "label": a.forge.label, "oauth": a.forge.oauth_enabled} for a in auths
+        ])]
+    credential = routes[0].source
+    connections = Connections(routes)
+    enabled = any(r.connection.enabled for r in routes)
+    if root.enabled:
         fixed = Person(settings.github_commit_name, settings.github_commit_email) \
             if settings.github_commit_name and settings.github_commit_email else None
-        _register_commit_identity(bot, auth, fixed)
+        _register_commit_identity(bot, auths, fixed)
 
     return Provider(
         name="github",
-        credential=credential,
+        credential=connections if len(routes) > 1 else credential,
         transports=transports + [
             HttpProxy(
                 upstream=upstream,
@@ -95,7 +101,7 @@ def github(ctx: BrokerContext | None = None) -> Provider:
             # The agent tool shares the proxy's upstream so the two cannot drift.
             McpTools(server=github_mcp_server(), upstream=upstream),
             ForgeHosts(
-                hosts=forge_hosts(settings.github_host),
+                hosts=[h for host in dict.fromkeys(r.connection.host for r in routes) for h in forge_hosts(host)],
                 dialect=GitHubDialect(),
                 git_username="x-access-token",
                 link_rules=_GITHUB_LINK_RULES,
@@ -103,36 +109,46 @@ def github(ctx: BrokerContext | None = None) -> Provider:
             ),
         ],
         enabled=enabled,
+        # Every connection's; contribs.github.permissions tells them apart.
         forge_policy=load_policy(settings.github_forge_policy),
     )
 
 
-def _user_auth(settings: GitHubSettings, ctx: BrokerContext | None) -> user_auth.UserAuth | None:
-    """User auth when enabled and the broker supplies what it needs, else None."""
-    if not settings.github_user_auth_enabled or ctx is None or ctx.owners is None or ctx.user_secrets is None:
+def _source(c: Connection) -> CredentialSource:
+    """The connection's App, else its token; an empty token when it has neither."""
+    if c.uses_app:
+        return GitHubAppSource(
+            app_id=c.app_id, private_key=c.private_key, installation_id=c.installation_id,
+            owners=c.owners, api_base=api_base(c.host),
+        )
+    return StaticTokenSource(token=c.token)
+
+
+def _user_auth(settings: GitHubSettings, ctx: BrokerContext | None, c: Connection) -> user_auth.UserAuth | None:
+    """The connection's user auth when enabled and the broker supplies what it needs, else None."""
+    if not c.user_auth or ctx is None or ctx.owners is None or ctx.user_secrets is None:
         return None
-    users = user_auth.GitHubUsers(
-        host=settings.github_host,
-        client_id=settings.github_app_client_id,
-        client_secret=settings.github_app_client_secret,
-    )
+    users = user_auth.GitHubUsers(host=c.host, client_id=c.client_id, client_secret=c.client_secret)
     auth = user_auth.build(
         ctx.contrib_store_config("github"),
         ctx.user_secrets,
         users,
-        settings.github_oauth_redirect_url,
+        settings.redirect_url(c),
         IdentityLinks(settings.agent_host_url) if settings.agent_host_url else None,
+        connection="" if c.is_root else c.name,
     )
 
-    @ssh_keys.on_ssh_key_change
     async def _on_key_change(change: ssh_keys.SshKeyChange) -> None:
         await user_auth.on_key_change(auth, users, change)
 
+    # Listeners are keyed by qualified name, so each connection needs its own.
+    _on_key_change.__qualname__ += f"[{auth.connection}]"
+    ssh_keys.on_ssh_key_change(_on_key_change)
     return auth
 
 
 def _register_commit_identity(
-    bot: user_auth.GitHubBot | None, auth: user_auth.UserAuth | None, fixed: Person | None = None
+    bot: user_auth.GitHubBot | None, auths: list[user_auth.UserAuth], fixed: Person | None = None
 ) -> None:
     @register_commit_identity
     async def _github_identity(user: str | None) -> Person | None:
@@ -140,5 +156,8 @@ def _register_commit_identity(
             if fixed is not None:
                 return fixed
             return await bot.person() if bot is not None else None
-        profile = await auth.profile(user) if auth is not None else None
-        return Person(profile.name, profile.email) if profile else None
+        # The root's linked account first, then each profile's.
+        for auth in auths:
+            if profile := await auth.profile(user):
+                return Person(profile.name, profile.email)
+        return None

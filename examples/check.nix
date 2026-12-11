@@ -813,6 +813,7 @@ let
       contribs.gcp = lib.mkForce { enable = false; };
       contribs.atlassian = lib.mkForce { enable = false; };
       contribs.github.userAuth.enable = lib.mkForce false;
+      contribs.github.profiles.work.userAuth.enable = lib.mkForce false;
       contribs.gitlab.userAuth.enable = lib.mkForce false;
     };
   };
@@ -1340,7 +1341,7 @@ let
       imports = [ ./kubenix-config.nix ];
       scooter.roles.ops = { members = [ "ops@example.com" "role:admin" ]; };
       scooter.broker.fga.enable = true;
-      contribs.aws.defaultApprovers = [ "role:ops" ];
+      contribs.aws.permissions.approvers = [ "role:ops" ];
     };
   };
   rolesRes = rolesPlatform.config.kubernetes.resources;
@@ -1363,7 +1364,7 @@ let
     ++ (if rolesThrows ({ ... }: { imports = [ ./kubenix-config.nix ];
           scooter.roles.a.members = [ "role:b" ]; scooter.roles.b.members = [ "role:a" ]; }) then [ ]
         else [ "roles: a cycle of role includes evaluates" ])
-    ++ (if rolesThrows ({ ... }: { imports = [ ./kubenix-config.nix ]; contribs.aws.defaultApprovers = [ "role:nope" ]; }) then [ ]
+    ++ (if rolesThrows ({ ... }: { imports = [ ./kubenix-config.nix ]; contribs.aws.permissions.approvers = [ "role:nope" ]; }) then [ ]
         else [ "roles: an aws approver naming an undeclared role evaluates" ]);
 
   # The approver allowlist belongs to core auth and shares reads it too, so with aws
@@ -1570,16 +1571,24 @@ let
         auth.inCluster.clusterRoles = [ "view" "edit" ];
         impersonate = { user = "scooter-k8s"; clusterRoles = [ "view" ]; namespaceRoles.agent-sandbox = [ "edit" ]; };
       };
-      prod-eu = {
-        auth.kubeconfig.secret.name = "k8s-prod";
-        approvers = [ "admin@example.com" ];
-        grants.enable = true;
-      };
+      prod-eu.auth.kubeconfig.secret.name = "k8s-prod";
       eks-prod = {
         auth.eks = { clusterName = "prod"; region = "us-east-1"; roleArn = "arn:aws:iam::123456789012:role/scooter-k8s"; };
       };
     };
+    contribs.k8s.permissions = {
+      profile = [ "standard" "tools-only" ];
+      rules."prod-eu.write" = { effect = "ask"; ttl = "30m"; approvers = [ "admin@example.com" ]; };
+    };
   };
+  k8sDoc = builtins.fromJSON (k8sEval.config.kubernetes.resources.configMaps.scooter-permissions-k8s.data."k8s.json" or "null");
+  # Only `c`'s clusters and rules, not the example's.
+  k8sWith = c: sysEval { contribs.k8s = {
+    enable = nixpkgsLib.mkForce true;
+    clusters = nixpkgsLib.mkForce c.clusters;
+    permissions = removeAttrs (c.permissions or { }) [ "rules" ] // { rules = nixpkgsLib.mkForce (c.permissions.rules or { }); };
+  }; };
+  k8sThrows = c: !(builtins.tryEval (builtins.deepSeq (k8sWith c).config.kubernetes.resources true)).success;
   k8sBrokerEnv =
     let ctrs = builtins.attrValues (k8sEval.config.kubernetes.resources.deployments.agent-broker.spec.template.spec.containers or { });
     in builtins.concatMap (c: c.env or [ ]) ctrs;
@@ -1617,6 +1626,190 @@ let
       tokenproxy = { url = "https://repo.example.com"; credential.kind = "none"; } // policy; }; })
       .config.kubernetes.resources.deployments.agent-broker.spec true)).success;
 
+
+  # contribs.billing.permissions: folded into its own ConfigMap, mounted for the broker.
+  permDoc = builtins.fromJSON (res.configMaps.scooter-permissions-billing.data."billing.json" or "null");
+  permWith = perms: sysEval { contribs.repo = { enable = true; type = "tokenproxy";
+      tokenproxy = { url = "https://repo.example.com"; credential.kind = "none"; }; permissions = perms; }; };
+  permDocOf = e: builtins.fromJSON e.config.kubernetes.resources.configMaps.scooter-permissions-repo.data."repo.json";
+  permThrows = e: !(builtins.tryEval (builtins.deepSeq (permDocOf e) true)).success;
+  permCaps = { "read.a" = { match = [ { method = "GET"; path = "/a"; } ]; }; "read.b" = { }; "write" = { }; };
+  # Slack, GitHub and GitLab ship layers but enable none, so by default nothing changes.
+  slackDoc = e: builtins.fromJSON e.config.kubernetes.resources.configMaps.scooter-permissions-slack.data."slack.json";
+  shippedPermProblems =
+    (if res.configMaps ? scooter-permissions-slack then [ "slack enforces permissions with no layer chosen" ] else [ ])
+    ++ (let d = slackDoc (sysEval { contribs.slack.permissions = {
+          profile = [ "standard" "tools-only" ];
+          profiles.standard.rules."read.users" = "allow";
+        }; }); in
+      if d.rules == {
+          "files.read" = "allow"; "post" = { effect = "allow"; via = [ "mcp" ]; }; "post.as-other" = "deny";
+          "read.channels" = "deny"; "read.dms" = "deny"; "read.users" = "allow";
+        } && d.unclassified == "deny"
+      then [ ] else [ "slack standard + tools-only, with read.users allowed: ${builtins.toJSON d}" ])
+    ++ (if res.configMaps ? scooter-permissions-github then [ "github enforces permissions with no layer chosen" ] else [ ])
+    ++ (let r = (sysEval { contribs.github.permissions.profile = [ "standard" "read-only" ]; }).config.kubernetes.resources;
+            d = builtins.fromJSON r.configMaps.scooter-permissions-github.data."github.json"; in
+      # The example's profiles `work` (GHES) and `oss` get their own copy, on their own host.
+      if builtins.all (c: d.rules.${c} == { effect = "deny"; priority = 100; })
+          (nixpkgsLib.concatMap (p: map (c: p + c) [ "code.push" "code.push.default" "issues.write" "pulls.write" "pulls.merge" "checks.write" "orgs.admin" ]) [ "default." "work." "oss." ])
+        && builtins.all (c: d.rules.${c} == "allow") [ "default.repo.read" "default.pulls.read" "default.checks.read" "default.actions.read" "default.search" "work.repo.read" "oss.pulls.read" ]
+        && d.unclassified == "deny"
+        && builtins.elem { git = { ref = "refs/heads/{main,master}"; service = "receive-pack"; }; kind = "git"; host = "{github.com,api.github.com,uploads.github.com}"; }
+          d.capabilities."default.code.push.default".match
+        && builtins.all (m: m.host == "ghe.example.com") d.capabilities."work.pulls.write".match
+        && d.capabilities."default.pulls.write".tools or [ ] != [ ] && !(d.capabilities."work.pulls.write" ? tools)
+      then [ ] else [ "github standard + read-only, per connection: ${builtins.toJSON d}" ])
+    ++ (if res.configMaps ? scooter-permissions-gitlab then [ "gitlab enforces permissions with no layer chosen" ] else [ ])
+    ++ (let r = (sysEval { contribs.gitlab.permissions.profile = [ "standard" "read-only" ]; }).config.kubernetes.resources;
+            d = builtins.fromJSON r.configMaps.scooter-permissions-gitlab.data."gitlab.json"; in
+      if builtins.all (c: d.rules.${c} == { effect = "deny"; priority = 100; }) [ "code.push" "code.push.default" "mrs.write" "mrs.merge" "pipelines.run" "groups.admin" ]
+        && builtins.all (c: d.rules.${c} == "allow") [ "repo.read" "mrs.read" "pipelines.read" "users.read" ]
+        && d.unclassified == "deny"
+      then [ ] else [ "gitlab standard + read-only: ${builtins.toJSON d}" ]);
+  permProblems =
+    (if permDoc == {
+          capabilities = {
+            "invoices.draft".match = [ { method = "POST"; params.status = "draft"; path = "/v1/invoices"; } ];
+            "invoices.read".match = [ { method = "GET"; path = "/v1/invoices/**"; } ];
+            "refunds.create".match = [ { method = "POST"; path = "/v1/refunds/**"; } ];
+          };
+          rules = { "invoices.draft" = "allow"; "invoices.read" = "allow"; "refunds.create" = "deny"; };
+          unclassified = "deny";
+        } then [ ] else [ "scooter-permissions-billing is not the folded billing permissions: ${builtins.toJSON permDoc}" ])
+    ++ (if builtins.any (v: v.name == "scooter-permissions" && v.projected.sources == [
+              { configMap.name = "scooter-permissions-billing"; } { configMap.name = "scooter-permissions-k8s"; } ])
+          (res.deployments.agent-broker.spec.template.spec.volumes or [ ])
+          && builtins.any (m: m.name == "scooter-permissions" && m.mountPath == "/etc/scooter/permissions") (brokerCtr.volumeMounts or [ ])
+        then [ ] else [ "broker does not mount scooter-permissions-billing and -k8s at /etc/scooter/permissions" ])
+    # Exact beats glob within a layer; a later layer beats both; `via` survives.
+    ++ (let d = permDocOf (permWith { capabilities = permCaps; profile = [
+            { rules = { "read.*" = "deny"; "read.a" = "allow"; "*" = "allow"; }; }
+            { rules."write" = { effect = "allow"; via = [ "mcp" ]; }; }
+          ]; }); in
+        if d.rules == { "read.a" = "allow"; "read.b" = "deny"; "write" = { effect = "allow"; via = [ "mcp" ]; }; }
+          && d.unclassified == "deny"
+        then [ ] else [ "permissions fold: ${builtins.toJSON d}" ])
+    ++ map (c: "permissions accepted ${c.what}") (builtins.filter (c: !(permThrows c.eval)) [
+      { what = "a rule for an unknown capability"; eval = permWith { capabilities = permCaps; rules."nope" = "deny"; }; }
+      { what = "a glob matching nothing"; eval = permWith { capabilities = permCaps; rules."raed.*" = "deny"; }; }
+      { what = "an unknown profile"; eval = permWith { capabilities = permCaps; profile = "missing"; }; }
+      { what = "an empty layer"; eval = permWith { capabilities = permCaps; profile = [ { } ]; }; }
+      { what = "a ttl on allow"; eval = permWith { capabilities = permCaps; rules."write" = { effect = "allow"; ttl = "1h"; }; }; }
+      { what = "an approver naming an undeclared role"; eval = permWith { capabilities = permCaps; rules."write" = { effect = "ask"; approvers = [ "role:nobody" ]; }; }; }
+      # The AWS-only fields, on a contrib checked per request.
+      { what = "an iam matcher"; eval = permWith { capabilities = permCaps // { x.match = [ { iam.actions = [ "s3:Get*" ]; } ]; }; profile = [ { unclassified = "deny"; } ]; }; }
+      { what = "unclassified = ask"; eval = permWith { capabilities = permCaps; unclassified = "ask"; }; }
+      { what = "matchers capturing different {key}s"; eval = permWith { rules.w = "allow"; capabilities.w.match = [ { path = "/n/{ns}/*"; } { path = "/c/{cluster}"; } ]; }; }
+    ])
+    # AWS enforces its own permissions, so the broker loads none.
+    ++ (if !(platform.config.kubernetes.resources.configMaps ? scooter-permissions-aws) then [ ]
+        else [ "permissions: aws has a broker permissions ConfigMap; its grants are checked by the contrib" ])
+    # `ask` reaches the broker with its approvers resolved, and brings the approval route and FGA type.
+    ++ (let e = permWith { capabilities = permCaps; approvers = [ "role:admin" ]; rules."write" = { effect = "ask"; ttl = "15m"; }; };
+            d = permDocOf e;
+            fga = builtins.fromJSON (builtins.head (map (v: v.value) (builtins.filter (v: v.name == "FGA_TYPES")
+              (builtins.head e.config.kubernetes.resources.deployments.agent-broker.spec.template.spec.containers).env) ++ [ "{}" ]));
+        in
+        if d.rules.write == { effect = "ask"; ttl = 900; approvers = [ "role:admin" ]; }
+          && e.config.scooter.approvals ? permissions
+          && e.config.scooter.approvals.permissions.grantsPrefix == "/permissions/grants"
+          && (!e.config.scooter.broker.fga.enable || fga ? permission)
+        then [ ] else [ "permissions ask: ${builtins.toJSON d} ${builtins.toJSON e.config.scooter.approvals}" ])
+    # The example's k8s clusters ask; without them nothing does.
+    ++ (if (sysEval { contribs.k8s = { clusters = nixpkgsLib.mkForce { }; permissions.rules = nixpkgsLib.mkForce { }; }; })
+          .config.scooter.approvals ? permissions then [ "the approval route for ask appears with no ask rule" ] else [ ])
+    ++ (if builtins.filter (e: e.name == "PERMISSIONS") brokerEnv == [ { name = "PERMISSIONS"; value = builtins.toJSON [ "billing" "k8s" ]; } ] then [ ]
+        else [ "broker.env.PERMISSIONS does not list billing and k8s" ])
+    # Scope keys and exceptParams reach the broker.
+    ++ (let d = permDocOf (permWith { rules.w = "ask"; capabilities.w = { scope = [ "labels" ];
+            match = [ { path = "/n/{ns}/**"; exceptParams.dryRun = "All"; } { path = "/m/{ns}"; } ]; }; }); in
+        if d.capabilities.w == { scope = [ "labels" ]; match = [ { path = "/n/{ns}/**"; exceptParams.dryRun = "All"; } { path = "/m/{ns}"; } ]; }
+        then [ ] else [ "permissions scope: ${builtins.toJSON d}" ])
+    # Tool-only catalogs are fine; unclassified covers the rest.
+    ++ (let d = permDocOf (permWith { capabilities.post = { tools = [ "repo_post" ]; }; rules.post = "allow"; }); in
+        if d.capabilities.post == { match = [ ]; tools = [ "repo_post" ]; } then [ ] else [ "permissions tools: ${builtins.toJSON d}" ])
+    ++ (let r = (sysEval { contribs.brave.permissions.unclassified = "deny"; }).config.kubernetes.resources;
+            d = builtins.fromJSON r.configMaps.scooter-permissions-brave.data."brave.json"; in
+        if d == { capabilities = { }; rules = { }; unclassified = "deny"; } then [ ]
+        else [ "a python contrib's permissions: ${builtins.toJSON d}" ])
+    ++ shippedPermProblems;
+  # github.profiles: each profile's settings and token reach the broker, gh in the
+  # sandbox gets a placeholder for both kinds of host, and profiles that clash fail the render.
+  githubProfilesRenders = profiles: (builtins.tryEval (builtins.deepSeq
+    (contribEnvValue (deployEnv (evalPlatform {
+      module = { lib, ... }: { imports = [ ./kubenix-config.nix ]; contribs.github.profiles = lib.mkForce profiles; };
+    }).config.kubernetes.resources "agent-broker") "GITHUB_PROFILES") true)).success;
+  githubPermsRender = perms:
+    let r = (evalPlatform {
+      module = { ... }: { imports = [ ./kubenix-config.nix ]; contribs.github.permissions = perms // { profile = [ "standard" ]; }; };
+    }).config.kubernetes.resources; in
+    (builtins.tryEval (builtins.deepSeq
+      [ (contribEnvValue (deployEnv r "agent-broker") "GITHUB_PROFILES") r.configMaps.scooter-permissions-github.data ] true)).success;
+
+  # userAuth on a profile alone still brings its client secret and the OAuth callback base.
+  githubUserAuthOnProfileOnly =
+    let
+      e = evalPlatform {
+        module = { lib, ... }: {
+          imports = [ ./kubenix-config.nix ];
+          contribs.github.userAuth.enable = lib.mkForce false;
+          contribs.github.profiles = lib.mkForce {
+            a = { host = "ghe.example.com"; tokenSecret.name = "p"; userAuth = { enable = true; clientId = "cid"; clientSecretSecret.name = "cs"; }; };
+          };
+        };
+      };
+      env = deployEnv e.config.kubernetes.resources "agent-broker";
+      secret = map (x: x.valueFrom.secretKeyRef or null) (builtins.filter (x: x.name == "GITHUB_PROFILE_A_APP_CLIENT_SECRET") env);
+    in
+    contribEnvValue env "GITHUB_OAUTH_REDIRECT_URL" != null
+    && secret == [ { name = "cs"; key = "client-secret"; } ]
+    && (builtins.fromJSON (contribEnvValue env "GITHUB_PROFILES")).a.user_auth;
+  githubProfilesProblems =
+    let
+      secretOf = n: map (e: e.valueFrom.secretKeyRef or null) (builtins.filter (e: e.name == n) brokerEnv);
+      sandboxEnv = n: if contribCtr == null then null else contribEnvValue (contribCtr.env or [ ]) n;
+      pat = { name = "ghes-pat"; key = "token"; };
+      ghes = { host = "ghe.example.com"; tokenSecret = pat; };
+      dotcom = extra: { host = "github.com"; tokenSecret = pat; } // extra;
+    in
+    (if builtins.fromJSON (contribEnvValue brokerEnv "GITHUB_PROFILES") == {
+          work = { host = "ghe.example.com"; owners = [ ]; app_id = ""; installation_id = ""; user_auth = true; client_id = ""; };
+          oss = { host = "github.com"; owners = [ "my-oss-org" ]; app_id = ""; installation_id = ""; user_auth = false; client_id = ""; };
+        } then [ ]
+     else [ "broker.env.GITHUB_PROFILES is not the example's work and oss: ${contribEnvValue brokerEnv "GITHUB_PROFILES"}" ])
+    ++ (if secretOf "GITHUB_PROFILE_WORK_TOKEN" == [ pat ] && secretOf "GITHUB_PROFILE_OSS_TOKEN" == [ { name = "oss-pat"; key = "token"; } ] then [ ]
+        else [ "broker.env.GITHUB_PROFILE_{WORK,OSS}_TOKEN are not the profiles' tokens" ])
+    ++ (if sandboxEnv "GH_TOKEN" == "scooter-forge-proxy" && sandboxEnv "GH_ENTERPRISE_TOKEN" == "scooter-forge-proxy"
+          && sandboxEnv "GH_HOST" == null && sandboxEnv "SCOOTER_GH_HOSTS" == "github.com ghe.example.com" then [ ]
+        else [ "sandboxPod.extraEnv: gh lacks a placeholder for github.com or the GHES host, or SCOOTER_GH_HOSTS is wrong" ])
+    ++ (if githubUserAuthOnProfileOnly then [ ]
+        else [ "github.profiles: userAuth on a profile alone lost its client secret, its user_auth flag or the OAuth callback" ])
+    ++ (if githubProfilesRenders { a = ghes; b = dotcom { owners = [ "x" ]; }; c = dotcom { owners = [ ]; }; } then [ ]
+        else [ "github.profiles: a GHES profile and two github.com ones split by owner failed the render" ])
+    ++ (if githubProfilesRenders { a = { host = "ghe.example.com"; appId = "1"; privateKeySecret.name = "k"; }; } then [ ]
+        else [ "github.profiles: a profile on an App failed the render" ])
+    ++ builtins.concatMap ({ why, profiles }: if !(githubProfilesRenders profiles) then [ ]
+        else [ "github.profiles: ${why} should fail the render" ]) [
+      { why = "an owner the root also lists"; profiles.a = dotcom { owners = [ "My-Org" ]; }; }
+      { why = "two profiles serving every account on one host"; profiles = { a = dotcom { }; b = dotcom { }; }; }
+      { why = "an uppercase hostname"; profiles.a = ghes // { host = "GHE.example.com"; }; }
+      { why = "an uppercase profile name"; profiles.Work = ghes; }
+      { why = "a profile named default"; profiles.default = ghes; }
+      { why = "a profile with neither App nor token"; profiles.a = { host = "ghe.example.com"; }; }
+      { why = "a profile with both App and token"; profiles.a = ghes // { appId = "1"; privateKeySecret.name = "k"; }; }
+      { why = "an App key without appId"; profiles.a = { host = "ghe.example.com"; privateKeySecret.name = "k"; }; }
+    ]
+    ++ (if githubPermsRender { rules."pulls.merge" = "deny"; } then [ "github.permissions: a bare `pulls.merge` rule should fail the render" ] else [ ])
+    ++ (if githubPermsRender { rules."default.pulls.merge" = "deny"; catalog."deploy.run" = {
+          description = "Dispatch the deploy workflow"; profiles = [ "work" ];
+          match = [ { method = "POST"; repoPath = "/actions/workflows/*/dispatches"; } ]; }; rules."work.deploy.run" = "ask"; } then [ ]
+        else [ "github.permissions: a per-connection rule and a catalog entry for one profile failed the render" ])
+    # The Python tests load this rendering, so they test what ships.
+    ++ (let got = import ../contrib/github/tests/profiles-catalog.nix { lib = nixpkgsLib; }; in
+        if got == builtins.fromJSON (builtins.readFile ../contrib/github/tests/profiles-catalog.json) then [ ]
+        else [ "contrib/github/tests/profiles-catalog.json is stale; regenerate it (see profiles-catalog.nix)" ]);
+
   # databricks: apps and path-only workspaces reach the broker; a host claimed by two
   # forge workspaces, or apps on a path-only one, fails the render.
   databricksWith = ws: (evalPlatform {
@@ -1643,13 +1836,86 @@ let
           a = { host = "https://a.cloud.databricks.com"; forge = false; apps = [ "*" ]; };
         }) then [ ] else [ "databricks: apps on a forge = false workspace should fail the render" ]);
 
+  # contribs.aws.permissions: each account gets only its own capabilities.
+  awsAccountsOf = r: builtins.fromJSON r.configMaps.agent-broker-aws-accounts.data."accounts.json";
+  awsWith = m: (evalPlatform { module = { lib, ... }: { imports = [ ./kubenix-config.nix ]; contribs.aws = m lib; }; }).config.kubernetes.resources;
+  awsThrows = m: !(builtins.tryEval (builtins.deepSeq (awsAccountsOf (awsWith m)) true)).success;
+  awsPermProblems =
+    (let a = awsAccountsOf res; sb = a.readonly-sandbox.permissions; prod = a.prod-api.permissions; in
+      if builtins.attrNames sb.capabilities == map (c: "readonly-sandbox.${c}") [
+          "guard.audit-tampering" "guard.iam-escalation" "guard.key-destruction" "guard.organization"
+          "kms.decrypt" "read" "secrets.read" "write" ]
+        && (builtins.head sb.capabilities."readonly-sandbox.read".match).iam.account == "readonly-sandbox"
+        && sb.rules."readonly-sandbox.read" == { effect = "allow"; ttl = 28800; }
+        && sb.rules."readonly-sandbox.write" == "deny"
+        && prod.rules."prod-api.write" == { effect = "ask"; ttl = 1800; approvers = [ "role:approvers" ]; }
+        && prod.rules."prod-api.read".effect == "ask"
+        && prod.rules."prod-api.guard.iam-escalation".effect == "deny"
+        && !(prod.capabilities ? "readonly-sandbox.read")
+      then [ ] else [ "agent-broker-aws-accounts is not each account's own capabilities and rules: ${builtins.toJSON a}" ])
+    # The Python tests load this rendering, so they test what ships.
+    ++ (let got = import ../contrib/aws/tests/profiles.nix { lib = nixpkgsLib; }; in
+        if got == builtins.fromJSON (builtins.readFile ../contrib/aws/tests/profiles.json) then [ ]
+        else [ "contrib/aws/tests/profiles.json is stale; regenerate it from contrib/aws/tests/profiles.nix" ])
+    ++ map (c: "contribs.aws accepted ${c.what}") (builtins.filter (c: !(awsThrows c.m)) [
+      { what = "accounts.<a>.profile"; m = _: { accounts.prod-api.profile = [ "standard" ]; }; }
+      { what = "a forAccounts layer"; m = _: { permissions.profile = [ { forAccounts = [ "prod-*" ]; rules.write = "deny"; } ]; }; }
+      { what = "a rule naming an unknown account"; m = _: { permissions.rules."staging.write" = "deny"; }; }
+      { what = "an alias with a dot"; m = _: { accounts."a.b" = { account_id = "1"; broker_role_arn = "arn:aws:iam::1:role/b"; enabled = true; }; }; }
+    ]);
+
   k8sProblems =
     (if (builtins.head (k8sEnv "K8S_ENABLED" ++ [ { value = ""; } ])).value == "true" then [ ]
      else [ "contribs.k8s with clusters did not set K8S_ENABLED=true on the broker" ])
     ++ (if (k8sClusters.prod-eu.auth or { }) == { type = "kubeconfig"; env = "K8S_KUBECONFIG_PROD_EU"; context = ""; }
-          && (k8sClusters.prod-eu.approvers or [ ]) == [ "admin@example.com" ]
           && (k8sClusters.home.auth.type or "") == "inCluster" then [ ]
-        else [ "K8S_CLUSTERS_JSON does not carry each cluster's auth and approvers" ])
+        else [ "K8S_CLUSTERS_JSON does not carry each cluster's auth" ])
+    # A catalog per cluster, folded with its profiles and the deployment's own rules.
+    ++ (let d = k8sDoc; in
+        if d != null
+          && builtins.all (id: d.capabilities ? ${id}) (builtins.concatMap
+               (c: map (k: "${c}.${k}") [ "exec" "read" "secrets.helm" "secrets.read" "write" "write.cluster"
+                 "deployments.restart" "scale" "configmaps.write" "pods.delete" ])
+               [ "eks-prod" "home" "prod-eu" ])
+          && d.capabilities."home.exec".scope == [ "labels" "container" "argv" ]
+          && (builtins.head d.capabilities."home.write".match).exceptParams == { dryRun = "All"; }
+          && d.rules."home.read" == "allow" && d.rules."home.secrets.helm" == "allow"
+          && d.rules."home.exec" == { effect = "ask"; ttl = 3600; via = [ "mcp" ]; }
+          && d.rules."home.write.cluster" == { effect = "ask"; ttl = 3600; via = [ "mcp" ]; }
+          && d.rules."prod-eu.write" == { effect = "ask"; ttl = 1800; via = [ "mcp" ]; approvers = [ "admin@example.com" ]; }
+          && d.rules."home.scale" == { effect = "ask"; ttl = 3600; priority = -1; }
+          && d.unclassified == "deny"
+        then [ ] else [ "scooter-permissions-k8s is not the per-cluster catalog folded with standard and tools-only: ${builtins.toJSON d}" ])
+    # The Python tests load this rendering, so they test what ships.
+    ++ (let got = builtins.fromJSON ((k8sWith { clusters.home.auth.inCluster = { }; })
+              .config.kubernetes.resources.configMaps.scooter-permissions-k8s.data."k8s.json");
+        in if got == builtins.fromJSON (builtins.readFile ../contrib/k8s/tests/catalog.json) then [ ]
+        else [ "contrib/k8s/tests/catalog.json is stale; it should be ${builtins.toJSON got}" ])
+    # A catalog entry renders, RBAC fields as paths, on the clusters it names.
+    ++ (let d = builtins.fromJSON ((k8sWith {
+              clusters = { home.auth.inCluster = { }; prod-eu.auth.inCluster = { }; };
+              permissions.catalog."payments.write" = { description = "Change payments"; verbs = [ "patch" ];
+                apiGroups = [ "apps" ]; resources = [ "deployments" ]; namespaces = [ "payments-*" ]; clusters = [ "prod-*" ]; };
+              permissions.rules."prod-eu.payments.write" = { effect = "allow"; priority = 20; };
+            }).config.kubernetes.resources.configMaps.scooter-permissions-k8s.data."k8s.json");
+            m = builtins.head (d.capabilities."prod-eu.payments.write".match or [ { } ]);
+        in if !(d.capabilities ? "home.payments.write")
+          && m.host or "" == "prod-eu.k8s.scooter" && m.method or "" == "PATCH"
+          && m.path or "" == "/apis/apps/*/namespaces/payments-*/deployments/*"
+          && m.exceptParams or { } == { dryRun = "All"; }
+        then [ ] else [ "contribs.k8s.permissions.catalog did not render per cluster: ${builtins.toJSON d.capabilities}" ])
+    ++ map (c: "contribs.k8s accepted ${c.what}") (builtins.filter (c: !(k8sThrows c.cfg)) [
+      { what = "a catalog entry with no verbs"; cfg = { clusters.a.auth.inCluster = { }; permissions.catalog.x.description = "x"; }; }
+      { what = "a catalog entry naming objects it creates"; cfg = { clusters.a.auth.inCluster = { };
+          permissions.catalog.x = { description = "x"; verbs = [ "create" ]; names = [ "web" ]; }; }; }
+      { what = "a {key} capture among other globs"; cfg = { clusters.a.auth.inCluster = { };
+          permissions.catalog.x = { description = "x"; verbs = [ "patch" ]; namespaces = [ "{namespace}" "kube-*" ]; }; }; }
+      { what = "clusters.<c>.readOnly"; cfg = { clusters.a = { auth.inCluster = { }; readOnly = true; }; }; }
+      { what = "clusters.<c>.approvers"; cfg = { clusters.a = { auth.inCluster = { }; approvers = [ "x@y" ]; }; }; }
+      { what = "clusters.<c>.grants"; cfg = { clusters.a = { auth.inCluster = { }; grants.maxMinutes = 30; }; }; }
+      { what = "a rule naming an unknown cluster"; cfg = { clusters.a.auth.inCluster = { }; permissions.rules."b.write" = "deny"; }; }
+      { what = "clusters with no permissions layer"; cfg = { clusters.a.auth.inCluster = { }; permissions.profile = [ ]; }; }
+    ])
     ++ (if (k8sClusters.eks-prod.auth or { }) == { type = "eks"; cluster_name = "prod"; region = "us-east-1";
           role_arn = "arn:aws:iam::123456789012:role/scooter-k8s"; endpoint = ""; certificate_authority = ""; } then [ ]
         else [ "K8S_CLUSTERS_JSON does not carry an eks cluster's auth" ])
@@ -2035,7 +2301,7 @@ let
               (envOf bothAgents.config.kubernetes.resources "agent-host" "GOOSE_BIN") true)).success then [ ]
         else [ "agent.command with fakeAgent should fail the render" ]);
 
-  allProblems = commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ k8sProblems ++ tokenproxyProblems ++ databricksProblems;
+  allProblems = commandProblems ++ packageProblems ++ uploadsProblems ++ sysTaskProblems ++ askUserProblems ++ hookProblems ++ providerProblems ++ disabledContribProblems ++ settingsTabProblems ++ uiManifestProblems ++ conversationUiProblems ++ mathProblems ++ contribApiProblems ++ dirSkillProblems ++ legacyRootProblems ++ gitIdentityEnvProblems ++ searchProblems ++ oneEntrypointProblems ++ ownerProblems ++ jobImmutabilityProblems ++ sizeGuardProblems ++ skillProblems ++ problems ++ ddProblems ++ imagegenProblems ++ atProblems ++ googleProblems ++ ghOwnersProblems ++ sharesProblems ++ cfProblems ++ themeProblems ++ csProblems ++ dbProblems ++ poolerProblems ++ puProblems ++ mdProblems ++ ngProblems' ++ rolloutProblems ++ availabilityProblems ++ testProblems ++ schedProblems ++ otelProblems ++ coverageProblems ++ contribCoverageProblems ++ brokerDbProblems ++ dupEnvProblems ++ contribSeamProblems ++ sandboxSeamProblems ++ atlassianProblems ++ volumeProblems ++ approvalProblems ++ awaitingNotifyProblems ++ stage2Problems ++ contribDbProblems ++ contribGrantProblems ++ retireProblems ++ initGrantProblems ++ schemaGateProblems ++ fgaProblems ++ rolesProblems ++ sslProblems ++ vacuityProblems ++ approverProblems ++ conversationServiceProblems ++ selfAccessProblems ++ npProblems ++ sandboxOriginProblems ++ enforceProblems ++ uaProblems ++ folderServiceProblems ++ k8sProblems ++ awsPermProblems ++ tokenproxyProblems ++ permProblems ++ databricksProblems ++ githubProfilesProblems;
 in
 if allProblems == [ ]
 then "ok: deployments = ${haveDeps}; datadog + airtable + brave + kagi + duckduckgo (three search providers, each with its own tool) + configFiles + broker config-rollout + models + scheduler + otel wired; example covers every scooter.* namespace and every shipped contrib's own options; skills gated on the contrib being built; sandbox-shaping env is agent-host-only (one provisioning entrypoint); sandbox size default guard fires on 0 and 2 defaults; the renamed root (agentSandbox.*) fails the render; contribs reach the platform eval and configuring an unshipped one fails the render; deploy-time Jobs are spec-hash named; the stateless Deployments carry PDBs and soft topology spread; a scooter.packages override reaches exactly the images that use it; agent.command sets GOOSE_BIN to a wrapper the agent-host image ships\n"

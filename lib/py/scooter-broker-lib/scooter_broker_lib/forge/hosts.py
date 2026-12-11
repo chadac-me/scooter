@@ -9,6 +9,7 @@ the real hostnames while the token never enters the sandbox.
 from __future__ import annotations
 
 import base64
+import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -63,6 +64,8 @@ class ForgeHosts(Transport):
     error_body: Callable[[int, str], dict] = message_body
     # Client request headers never forwarded, matched by lowercase prefix.
     drop_header_prefixes: tuple[str, ...] = ()
+    # False when the API reads parameters from the query only (Kubernetes), so bodies hold none.
+    body_params: bool = True
     name: str = "forge-proxy"
 
     def routes(self, provider: Provider, authed: AuthDependency) -> APIRouter:
@@ -88,6 +91,7 @@ def api_forge_request(
     method: str,
     url: httpx.URL,
     body: bytes | None = None,
+    content_type: str = "",
 ) -> "ForgeRequest | None":
     """The ForgeRequest for an API call the broker makes for a provider.
 
@@ -95,7 +99,7 @@ def api_forge_request(
     (a plain-http tokenproxy, say) gets a generic API request so its policy still runs.
     """
     from .parse import classify, parse_graphql_body
-    from .policy import ForgeRequest
+    from .policy import ForgeRequest, body_params
 
     forge = find_forge_hosts(provider)
     if forge is None:
@@ -126,7 +130,10 @@ def api_forge_request(
         query=query,
         kind=c.kind,
         repo=c.repo,
+        repo_path=c.repo_path,
         git_service=c.git_service,
         graphql=graphql,
         graphql_body=graphql_body,
+        body_params=body_params(content_type, body) if forge.body_params else {},
+        body_sha256=hashlib.sha256(body or b"").hexdigest(),
     )
