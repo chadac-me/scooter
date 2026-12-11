@@ -1878,7 +1878,7 @@ jobs:
         run: .github/scripts/flake-focus-pattern.sh
 
   flake-focus-shard:
-    name: flake focus shard ${{ matrix.shard }}
+    name: flake focus shard
     needs: flake-plan
     if: contains(github.event.pull_request.labels.*.name, 'flake-check')
     runs-on: ubuntu-latest
@@ -2162,7 +2162,7 @@ jobs:
   # in. Runs on the self-hosted fleet, where those flakes are observed, with lower
   # repeat counts since each repetition costs a real sandbox pod.
   flake-focus-full-shard:
-    name: flake focus full shard ${{ matrix.shard }}
+    name: flake focus full shard
     needs: flake-plan
     # Label only, not gated on `cluster-changes`: a flake fix is usually test-only
     # and the path filter would skip it.

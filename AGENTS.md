@@ -265,7 +265,7 @@ with the PR skips the push — for a test-only fix, all of them.
 The job names quote the *default* budgets (×20, ×5). A `flake-repeat:` or
 `flake-shards:` line changes what runs, not the name: the names are how
 `.github/ci-gates.yml` matches its gates, so the comment — not the title — says
-how many repetitions a verdict rests on. Each runner is a `flake focus … shard n`
+how many repetitions a verdict rests on. Each runner is a `flake focus … shard (n)`
 job, and the named job merges them into the one verdict.
 
 Both full-target jobs run on the **self-hosted fleet**, the same runners as the
