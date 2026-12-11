@@ -457,7 +457,7 @@
     # deployment keeps signed in off-cluster (Secret jenkins-session, key cookie).
     jenkins.url = "https://jenkins.example.com";
 
-    # Airflow's REST API, read-only, on a browser session kept current off-cluster
+    # Airflow's REST API: reads allowed, writes ask; on a browser session kept current off-cluster
     # (Secret airflow-session, key session).
     airflow = {
       url = "https://airflow.example.com/team";

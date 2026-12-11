@@ -1624,17 +1624,17 @@ let
         else [ "tokenproxy did not render with methods alone, or rendered with both readOnly and methods" ])
     ++ (if tokenproxyRenders { url = ""; } && !(builtins.fromJSON (tokenproxyEnvOf { url = ""; }).TOKENPROXY_PROVIDERS ? repo) then [ ]
         else [ "tokenproxy with an empty url still reached TOKENPROXY_PROVIDERS" ])
-    # Airflow's context path reaches its API prefix and allowlist.
+    # Airflow's context path reaches its API prefix and permissions.
     ++ (if (tokenproxyCfg.airflow or null) == {
           url = "https://airflow.example.com/team"; apiPrefixes = [ "/team/api/v1/" ];
-          methods = [ "GET" "HEAD" "OPTIONS" ];
+          methods = null;
           credential = { kind = "multi-header"; headerName = null; browserSession = true; };
         } then [ ]
         else [ "broker.env.TOKENPROXY_PROVIDERS lacks the airflow preset: ${builtins.toJSON (tokenproxyCfg.airflow or null)}" ])
     ++ (let d = builtins.fromJSON (res.configMaps.scooter-permissions-airflow.data."airflow.json" or "null"); in
-        if d != null && d.unclassified == "deny" && d.capabilities."variables.read".match
-          == [ { method = "GET|HEAD"; path = "/team/api/v1/variables{,/**}"; } ] then [ ]
-        else [ "contribs.airflow's permissions do not deny unclassified under /team: ${builtins.toJSON d}" ]);
+        if d != null && d.capabilities.write.match == [ { method = "POST|PUT|PATCH|DELETE"; path = "/team/api/v1/**"; } ]
+          && d.rules.write.effect or null == "ask" && d.rules.read == "allow" then [ ]
+        else [ "contribs.airflow's writes do not ask under /team: ${builtins.toJSON d}" ]);
   tokenproxyEnvOf = tp: builtins.listToAttrs (map (e: { inherit (e) name value; })
     (sysEval { contribs.repo = { enable = true; type = "tokenproxy";
       tokenproxy = { url = "https://repo.example.com"; credential.kind = "none"; } // tp; }; })
@@ -1739,9 +1739,9 @@ let
           && e.config.scooter.approvals.permissions.grantsPrefix == "/permissions/grants"
           && (!e.config.scooter.broker.fga.enable || fga ? permission)
         then [ ] else [ "permissions ask: ${builtins.toJSON d} ${builtins.toJSON e.config.scooter.approvals}" ])
-    # The example's k8s clusters and Snowflake's role switch ask; without them nothing does.
+    # The example's k8s clusters, Snowflake's role switch and Airflow ask; without them nothing does.
     ++ (if (sysEval { contribs.k8s = { clusters = nixpkgsLib.mkForce { }; permissions.rules = nixpkgsLib.mkForce { }; };
-                      contribs.snowflake.enable = nixpkgsLib.mkForce false; })
+                      contribs.snowflake.enable = nixpkgsLib.mkForce false; contribs.airflow.enable = nixpkgsLib.mkForce false; })
           .config.scooter.approvals ? permissions then [ "the approval route for ask appears with no ask rule" ] else [ ])
     ++ (if builtins.filter (e: e.name == "PERMISSIONS") brokerEnv == [ { name = "PERMISSIONS"; value = builtins.toJSON [ "airflow" "billing" "k8s" "snowflake" ]; } ] then [ ]
         else [ "broker.env.PERMISSIONS does not list airflow, billing, k8s and snowflake" ])

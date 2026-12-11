@@ -15,7 +15,8 @@ triggers:
 # Airflow (scooter-airflow)
 
 The broker calls Airflow's stable REST API (`/api/v1`) as the user, adding their
-signed-in session; send no cookie or token. It is **read-only**.
+signed-in session; send no cookie or token. The deployment's permissions decide what
+you may do: by default reads go through, and writes need a person's approval.
 
 ```bash
 agent-broker airflow/api/v1/<path>
@@ -26,11 +27,13 @@ Query strings pass through. Over HTTPS, the Airflow URL itself works too
 
 ## Rules
 
-- Only GET and HEAD, and only under `dags`, `dagSources`, `dagStats`, `pools`,
-  `importErrors`, `eventLogs`, `health`, `version`, `providers` and `variables`.
-  Anything else gets 403 with an `X-Scooter-Policy` header saying why. You cannot
-  trigger, clear, pause or mark runs, or read connections: describe the action and
-  hand it to a person.
+- By default, GET and HEAD are allowed, except connections, config, users and roles,
+  which carry credentials: those need approval. So does every write (trigger, clear,
+  pause or mark runs, set a variable). A deployment can change either.
+- Make a change only when the user wants it, and say what you will do first. It comes
+  back 403 with `ask:` in its message and puts an approval card in the conversation:
+  tell the user you are waiting, and retry once it is approved. A plain 403 with an
+  `X-Scooter-Policy` header is a denial: describe the action and hand it to a person.
 - Always pass `limit` on list endpoints.
 - Variables may hold SQL, config or secrets. Quote only what you need, and never
   paste anything that looks like a credential.
@@ -39,7 +42,7 @@ Query strings pass through. Over HTTPS, the Airflow URL itself works too
 
 | status | meaning |
 |--------|---------|
-| 403 | method or path not allowed (`X-Scooter-Policy`) |
+| 403 | denied, or waiting on approval (`ask:`; `X-Scooter-Policy`) |
 | 302, or an HTML page | the session expired and no new one arrived |
 | 401 | no session, or an expired one |
 | 404 | no such DAG, run or task |

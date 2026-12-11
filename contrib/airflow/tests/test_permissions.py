@@ -1,4 +1,4 @@
-"""Airflow's read allowlist, as deployed, against sample requests (scooter_broker_lib.permission_tables)."""
+"""Airflow's default permissions, as deployed, against sample requests (scooter_broker_lib.permission_tables)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ def af(method: str, path: str):
     return request(method, f"{A}{path}", api_prefixes=("/api/v1/",))
 
 
-ALLOW, DENY = {"default": "allow"}, {"default": "deny"}
+ALLOW, ASK, DENY = {"default": "allow"}, {"default": "ask"}, {"default": "deny"}
 
 TABLE = [
     Case("list DAGs", af("GET", "/dags?limit=1"), ALLOW),
@@ -24,18 +24,19 @@ TABLE = [
     Case("import errors", af("HEAD", "/importErrors"), ALLOW),
     Case("health", af("GET", "/health"), ALLOW),
     Case("a variable", af("GET", "/variables/load_sql"), ALLOW),
-    Case("trigger a run", af("POST", "/dags/etl/dagRuns"), DENY),
-    Case("clear tasks", af("POST", "/dags/etl/clearTaskInstances"), DENY),
-    Case("pause a DAG", af("PATCH", "/dags/etl"), DENY),
-    Case("delete a DAG", af("DELETE", "/dags/etl"), DENY),
-    Case("set a variable", af("PATCH", "/variables/load_sql"), DENY),
-    Case("connections", af("GET", "/connections"), DENY),
-    Case("a connection", af("GET", "/connections/warehouse"), DENY),
-    Case("users", af("GET", "/users"), DENY),
-    Case("config", af("GET", "/config"), DENY),
-    Case("a prefix that only starts like an allowed one", af("GET", "/dagsX"), DENY),
-    Case("dot segments out of dags", af("GET", "/dags/%2e%2e/connections"), DENY),
-    Case("an encoded slash", af("GET", "/dags%2f..%2fconnections"), DENY),
+    Case("trigger a run", af("POST", "/dags/etl/dagRuns"), ASK),
+    Case("clear tasks", af("POST", "/dags/etl/clearTaskInstances"), ASK),
+    Case("pause a DAG", af("PATCH", "/dags/etl"), ASK),
+    Case("delete a DAG", af("DELETE", "/dags/etl"), ASK),
+    Case("set a variable", af("PATCH", "/variables/load_sql"), ASK),
+    Case("connections", af("GET", "/connections"), ASK),
+    Case("a connection", af("GET", "/connections/warehouse"), ASK),
+    Case("users", af("GET", "/users"), ASK),
+    Case("config", af("GET", "/config"), ASK),
+    Case("an endpoint with no capability of its own", af("GET", "/dagWarnings"), ALLOW),
+    Case("a prefix that only starts like a secret one", af("GET", "/connectionsX"), ALLOW),
+    Case("dot segments into connections", af("GET", "/dags/%2e%2e/connections"), DENY),
+    Case("an encoded slash into connections", af("GET", "/dags%2f..%2fconnections"), DENY),
     Case("the web UI", request("GET", "https://airflow.example.com/home"), DENY),
 ]
 

@@ -1,4 +1,4 @@
-# Airflow's REST API as the signed-in user, read-only: a tokenproxy preset, so no
+# Airflow's REST API as the signed-in user: a tokenproxy preset, so no
 # Python. The session is a browser's, kept current off-cluster (see the skill).
 { lib, ... }:
 let
@@ -47,30 +47,38 @@ in
         tokenproxy = {
           inherit (config) url;
           apiPrefixes = [ "${base}/api/v1/" ];
-          readOnly = true;
           credential = {
             kind = "multi-header";
             browserSession = true;
             secret = { name = config.sessionSecret; key = "session"; };
           };
         };
-        # A tokenproxy with capabilities denies whatever they don't cover: connections,
-        # users, config and every write.
+        # Every request is classified; the rules, not the proxy, decide what an agent may do.
         permissions.capabilities = {
           "read" = {
-            description = "Read DAGs and their runs, task instances and logs, DAG source, pools, import errors and the event log.";
-            match = [ {
-              method = "GET|HEAD";
-              path = under base [ "dags" "dagSources" "dagStats" "pools" "importErrors" "eventLogs" "health" "version" "providers" ];
-            } ];
+            description = "Read DAGs, runs, task instances and logs, DAG source, pools and the event log.";
+            match = [ { method = "GET|HEAD"; path = "${base}/api/v1/**"; } ];
           };
           "variables.read" = {
             description = "Read Airflow Variables, which can hold SQL, config or secrets.";
             match = [ { method = "GET|HEAD"; path = under base [ "variables" ]; } ];
           };
+          "secrets.read" = {
+            description = "Read Airflow connections (with their passwords), config, users or roles.";
+            match = [ { method = "GET|HEAD"; path = under base [ "connections" "config" "users" "roles" "permissions" ]; } ];
+          };
+          "write" = {
+            description = "Change Airflow: trigger, clear, pause or mark runs, or edit variables, pools or connections.";
+            match = [ { method = "POST|PUT|PATCH|DELETE"; path = "${base}/api/v1/**"; } ];
+          };
         };
-        # A deployment can still deny one, e.g. `rules."variables.read" = "deny"`.
-        permissions.rules = { "read" = lib.mkDefault "allow"; "variables.read" = lib.mkDefault "allow"; };
+        # `rules.write = "deny"` makes it read-only; `"allow"` gives it the user's full access.
+        permissions.rules = lib.mapAttrs (_: lib.mkDefault) {
+          "read" = "allow";
+          "variables.read" = "allow";
+          "secrets.read" = "ask";
+          "write" = "ask";
+        };
         skills."scooter-airflow.md" = ./skills/scooter-airflow.md;
       };
     };
