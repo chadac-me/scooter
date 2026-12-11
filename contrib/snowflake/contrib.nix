@@ -19,6 +19,9 @@ in
           Secret in the broker namespace whose key `token` is a Snowflake session
           token (the `token` of a logged-in connector session). Re-read on every
           request, so refreshing it needs no restart. A missing key sends no token.
+          With scooter-local's `contribs.snowflake.local.refresh`, a missing or
+          refused token asks the host for key `token` of this Secret (signing in
+          through the browser if it must), and the query is retried once.
         '';
       };
       role = mkOption {
@@ -73,6 +76,7 @@ in
         env = {
           SNOWFLAKE_ACCOUNT_URL = config.account;
           SNOWFLAKE_TOKENS_DIR = "/var/run/scooter/snowflake";
+          SNOWFLAKE_TOKENS_SECRET = config.tokensSecret;
           SNOWFLAKE_ROLE = config.role;
           SNOWFLAKE_ALLOWED_ROLES = builtins.toJSON config.allowedRoles;
           SNOWFLAKE_WAREHOUSE = config.warehouse;

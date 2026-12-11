@@ -73,12 +73,14 @@ agent-broker snowflake/query/<queryId>
 | status | meaning                                                          |
 |--------|------------------------------------------------------------------|
 | 400    | Snowflake rejected the SQL (syntax, privileges); see `error`     |
-| 401    | token missing or expired; ask the operator to refresh it         |
+| 401    | token missing or expired, and no new one came from a sign-in     |
 | 403    | blocked by the read-only guard, or a role you may not use        |
 | 502    | Snowflake unreachable or returned something unexpected           |
 | 504    | Snowflake timed out                                              |
 
-A 401 is not something you can fix. Report it and stop retrying.
+A query can take a few minutes when the token has expired: the user may be asked
+to sign in again before it goes through. A 401 means no new token came. It is
+not something you can fix: report it and stop retrying.
 
 ## Investigating a slow or cancelled query
 

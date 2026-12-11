@@ -3,8 +3,9 @@
 The token is the `token` of a logged-in connector session, sent as
 ``Authorization: Snowflake Token="..."`` to the connector's v1 query endpoint (the
 v2 SQL API refuses session tokens). It is re-read on every request, so a host-side
-refresh needs no restart. Session state (role, warehouse, result format) belongs to
-the token, so each query sets what it needs before running.
+refresh needs no restart; with `local.refresh`, a refused token asks the host for a new
+one and the request is retried once. Session state (role, warehouse, result format)
+belongs to the token, so each query sets what it needs before running.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Awaitable, Callable
 
 import httpx
 from fastapi import APIRouter, Depends
@@ -25,6 +26,7 @@ from pydantic import BaseModel
 
 from scooter_broker_lib.registry import register_provider
 from scooter_broker_lib.sources.file_token import FileTokenSource
+from scooter_broker_lib.sources.refreshing import RefreshingTokenSource
 from scooter_broker_lib.types import AuthDependency, Identity, Provider, Transport
 
 from .config import SnowflakeSettings
@@ -166,6 +168,11 @@ async def wait(client: SnowflakeClient, body: dict[str, Any], deadline: float, m
     return await shape(client, body, max_rows)
 
 
+async def collect_result(client: SnowflakeClient, query_id: str, deadline: float, max_rows: int) -> dict[str, Any]:
+    """Fetch a submitted query's result, then wait for it like `wait`."""
+    return await wait(client, await client.result(query_id), deadline, max_rows)
+
+
 @dataclass
 class SnowflakeSql(Transport):
     """``POST /query`` runs one statement; ``GET /query/{id}`` collects a still-running one."""
@@ -203,6 +210,20 @@ class SnowflakeSql(Transport):
                 raise SnowflakeError(401, "no Snowflake session token is mounted; refresh it on the host")
             return SnowflakeClient(self.account_url.rstrip("/"), cred.value.strip(), http)
 
+        async def refreshing(identity: Identity, http: httpx.AsyncClient,
+                             fn: Callable[[SnowflakeClient], Awaitable[Any]]) -> Any:
+            """Run `fn`; after a refused token, get a new one from the host and run it once more."""
+            client = await client_for(identity, http)
+            try:
+                return await fn(client)
+            except SnowflakeError as e:
+                refresh = getattr(provider.credential, "refresh", None)
+                if e.status != 401 or refresh is None:
+                    raise
+                if not await refresh(client.token):
+                    raise SnowflakeError(401, f"{e.message}; no new token came from the host sign-in") from e
+            return await fn(await client_for(identity, http))
+
         async def guarded(fn: Callable[[], Any]) -> Any:
             try:
                 return await fn()
@@ -221,17 +242,22 @@ class SnowflakeSql(Transport):
                 role = self._role_for(req.role)
                 warehouse = req.warehouse or self.warehouse
                 timeout = max(1, min(req.timeout or self.timeout, self.timeout))
-                async with self.client_factory(timeout=httpx.Timeout(timeout + 30)) as http:
-                    client = await client_for(identity, http)
+                rows = self._rows(req.max_rows)
+
+                async def submit(client: SnowflakeClient) -> dict[str, Any]:
                     async with self._session:
                         await client.run("alter session set PYTHON_CONNECTOR_QUERY_RESULT_FORMAT='JSON'")
                         if role:
                             await client.run(f"use role {_ident(role)}")
                         if warehouse:
                             await client.run(f"use warehouse {_ident(warehouse)}")
-                        deadline = _now() + timeout
-                        body = await client.submit(req.sql, async_exec=True)
-                    return await wait(client, body, deadline, self._rows(req.max_rows))
+                        return await client.submit(req.sql, async_exec=True)
+
+                async with self.client_factory(timeout=httpx.Timeout(timeout + 30)) as http:
+                    deadline = _now() + timeout
+                    body = await refreshing(identity, http, submit)
+                    # Retried apart from submit: a token refused while polling must not run the query twice.
+                    return await refreshing(identity, http, lambda c: wait(c, body, deadline, rows))
 
             return await guarded(go)
 
@@ -241,9 +267,7 @@ class SnowflakeSql(Transport):
                 if not re.fullmatch(r"[0-9a-fA-F-]{1,64}", query_id):
                     raise SnowflakeError(400, "invalid query id")
                 async with self.client_factory(timeout=httpx.Timeout(self.timeout + 30)) as http:
-                    client = await client_for(identity, http)
-                    body = await client.result(query_id)
-                    return await wait(client, body, _now(), self._rows(max_rows))
+                    return await refreshing(identity, http, lambda c: collect_result(c, query_id, _now(), self._rows(max_rows)))
 
             return await guarded(go)
 
@@ -254,9 +278,11 @@ class SnowflakeSql(Transport):
 def snowflake() -> Provider:
     s = SnowflakeSettings()
     url = s.snowflake_account_url.rstrip("/")
+    path = Path(s.snowflake_tokens_dir) / "token"
     return Provider(
         name=PROVIDER_NAME,
-        credential=FileTokenSource(Path(s.snowflake_tokens_dir) / "token"),
+        credential=RefreshingTokenSource.from_settings(path, s.snowflake_tokens_secret, "token") if s.refresh
+        else FileTokenSource(path),
         transports=[
             SnowflakeSql(
                 account_url=url,

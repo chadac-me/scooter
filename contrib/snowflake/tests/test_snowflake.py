@@ -247,3 +247,92 @@ def test_write_mode_passes_anything(mod):
 
 async def _nosleep(_s: float) -> None:
     return None
+
+
+REFRESH = "http://host.example.com:47321"
+
+
+class Expiring(Fake):
+    """Refuses token "old" (optionally only after `ok_polls` result polls); the host writes `new` when asked."""
+
+    def __init__(self, token_file, new: str | None, ok_polls: int | None = None, polls: int = 0) -> None:
+        super().__init__(polls=polls)
+        self.token_file, self.new, self.ok_polls, self.refreshes = token_file, new, ok_polls, 0
+
+    def __call__(self, req: httpx.Request) -> httpx.Response:
+        if req.url.host == "host.example.com":
+            assert req.url.path == "/snowflake-tokens/token"
+            self.refreshes += 1
+            if self.new:
+                self.token_file.write_text(self.new)
+            return httpx.Response(202)
+        if req.headers["authorization"] == 'Snowflake Token="old"':
+            if self.ok_polls is None or (req.method == "GET" and self.ok_polls == 0):
+                return httpx.Response(200, json={"success": False, "code": "390112", "message": "expired", "data": {}})
+            if req.method == "GET":
+                self.ok_polls -= 1
+        return super().__call__(req)
+
+
+def _refreshing_client(m, d, fake, monkeypatch, timeout: float = 30) -> TestClient:
+    from scooter_broker_lib.sources import refreshing
+    from scooter_broker_lib.sources.refreshing import RefreshingTokenSource
+
+    monkeypatch.setattr(refreshing, "_sleep", _nosleep)
+    clock = iter(range(0, 100000, 10))
+    monkeypatch.setattr(refreshing, "_now", lambda: next(clock))
+    mock = lambda **a: httpx.AsyncClient(transport=httpx.MockTransport(fake), **a)  # noqa: E731
+    src = RefreshingTokenSource(d / "token", secret="snowflake-tokens", key="token", refresh_url=REFRESH,
+                                refresh_timeout=timeout, poll_interval=0, client_factory=mock)
+    t = _transport(m, fake)
+    p = Provider(name="snowflake", credential=src, transports=[t], enabled=True)
+
+    async def authed() -> Identity:
+        return IDENT
+
+    app = FastAPI()
+    app.include_router(t.routes(p, authed=authed), prefix="/snowflake")
+    return TestClient(app)
+
+
+def test_refused_token_is_refreshed_then_retried_once(mod, monkeypatch):
+    m, d = mod
+    (d / "token").write_text("old")
+    fake = Expiring(d / "token", "new")
+    r = _refreshing_client(m, d, fake, monkeypatch).post("/snowflake/query", json={"sql": "select 1"})
+    assert r.status_code == 200, r.text
+    assert fake.refreshes == 1 and fake.auth == {'Snowflake Token="new"'}
+
+
+def test_refresh_gives_up_when_no_new_token_comes(mod, monkeypatch):
+    m, d = mod
+    (d / "token").write_text("old")
+    fake = Expiring(d / "token", None)
+    r = _refreshing_client(m, d, fake, monkeypatch).post("/snowflake/query", json={"sql": "select 1"})
+    assert r.status_code == 401 and "host sign-in" in r.json()["error"]
+    assert fake.refreshes == 1 and "select 1" not in fake.sql
+
+
+def test_refused_while_polling_polls_with_the_new_token_without_resubmitting(mod, monkeypatch):
+    m, d = mod
+    monkeypatch.setattr(m, "_sleep", _nosleep)
+    (d / "token").write_text("old")
+    # Setup and submit go through on "old"; its first result poll is refused.
+    fake = Expiring(d / "token", "new", ok_polls=0, polls=1)
+    r = _refreshing_client(m, d, fake, monkeypatch).post("/snowflake/query", json={"sql": "select 1"})
+    assert r.status_code == 200, r.text
+    assert fake.refreshes == 1 and fake.sql.count("select 1") == 1
+    assert 'Snowflake Token="new"' in fake.auth
+
+
+def test_local_refresh_reads_the_token_through_the_host(mod, monkeypatch):
+    from scooter_broker_lib.sources.refreshing import RefreshingTokenSource
+
+    m, d = mod
+    monkeypatch.setenv("CREDENTIAL_REFRESH_URL", REFRESH)
+    assert type(m.snowflake().credential) is FileTokenSource
+    monkeypatch.setenv("CREDENTIAL_REFRESH_CONTRIBS", '["databricks", "snowflake"]')
+    monkeypatch.setenv("SNOWFLAKE_TOKENS_SECRET", "sf")
+    cred = m.snowflake().credential
+    assert isinstance(cred, RefreshingTokenSource) and cred.path == d / "token"
+    assert cred.endpoint == f"{REFRESH}/sf/token"
