@@ -6,11 +6,16 @@ v2 SQL API refuses session tokens). It is re-read on every request, so a host-si
 refresh needs no restart; with `local.refresh`, a refused token asks the host for a new
 one and the request is retried once. Session state (role, warehouse, result format)
 belongs to the token, so each query sets what it needs before running.
+
+What a query may do is `contribs.snowflake.permissions`: each statement is checked as a
+request whose `statement` param is its leading keyword, plus `role` when it asks for a
+role other than the configured one. With no permissions loaded, nothing runs.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 import time
@@ -18,12 +23,14 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from scooter_broker_lib.forge.policy import ForgeRequest
 from scooter_broker_lib.registry import register_provider
 from scooter_broker_lib.sources.file_token import FileTokenSource
 from scooter_broker_lib.sources.refreshing import RefreshingTokenSource
@@ -34,7 +41,6 @@ from .config import SnowflakeSettings
 PROVIDER_NAME = "snowflake"
 RUNNING = {"333333", "333334"}
 EXPIRED = {"390112", "390114", "390104"}
-READ_ONLY_KEYWORDS = {"SELECT", "WITH", "SHOW", "DESCRIBE", "DESC", "EXPLAIN", "LIST", "LS"}
 _now = time.monotonic
 _sleep = asyncio.sleep
 IDENT_RE = re.compile(r'^[A-Za-z0-9_$."]+$')
@@ -56,17 +62,15 @@ class SnowflakeError(Exception):
         self.status, self.message, self.extra = status, message, extra
 
 
-def read_only_violation(sql: str) -> str | None:
-    """Why `sql` is not a single read-only statement, or None when it is."""
+def statement_keyword(sql: str) -> str:
+    """The lowercased leading keyword of `sql`, which must be one statement."""
     body = STRINGS_RE.sub("''", COMMENTS_RE.sub(" ", sql)).strip().rstrip(";").strip()
     if not body:
-        return "empty statement"
+        raise SnowflakeError(400, "empty statement")
     if ";" in body:
-        return "one statement per request"
-    keyword = body.split(None, 1)[0].upper().lstrip("(")
-    if keyword not in READ_ONLY_KEYWORDS:
-        return f"{keyword} is not allowed in read-only mode (allowed: {', '.join(sorted(READ_ONLY_KEYWORDS))})"
-    return None
+        raise SnowflakeError(400, "one statement per request")
+    word = re.match(r"\w*", body.lstrip("( \t\r\n"))
+    return word.group(0).lower() if word else ""
 
 
 def _ident(value: str) -> str:
@@ -179,9 +183,7 @@ class SnowflakeSql(Transport):
 
     account_url: str
     role: str = ""
-    allowed_roles: list[str] = field(default_factory=list)
     warehouse: str = ""
-    read_only: bool = True
     timeout: int = 300
     max_rows: int = 10000
     name: str = "snowflake-sql"
@@ -191,12 +193,26 @@ class SnowflakeSql(Transport):
     _session: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
 
     def _role_for(self, requested: str | None) -> str:
-        if not requested or requested.upper() == self.role.upper():
-            return self.role
-        if requested.upper() in {r.upper() for r in self.allowed_roles}:
-            return requested
-        allowed = sorted({self.role, *self.allowed_roles} - {""})
-        raise SnowflakeError(403, f"role {requested!r} is not allowed (allowed: {', '.join(allowed) or 'none'})")
+        return self.role if not requested or requested.upper() == self.role.upper() else requested
+
+    async def _permit(self, provider: Provider, identity: Identity, req: QueryRequest, role: str, warehouse: str) -> None:
+        """Raise 403 unless `contribs.snowflake.permissions` allows the statement as `role`."""
+        keyword = statement_keyword(req.sql)
+        if provider.permissions is None:
+            raise SnowflakeError(403, "contribs.snowflake.permissions is not loaded, so no statement may run")
+        params: dict[str, tuple[str, ...]] = {"statement": (keyword,)}
+        if role != self.role:
+            params["role"] = (role.upper(),)
+        what = json.dumps({"sql": req.sql, "role": role, "warehouse": warehouse}, sort_keys=True)
+        fr = ForgeRequest(
+            identity=identity, provider=provider.name, via="http-proxy", method="POST",
+            host=urlparse(self.account_url).hostname or "", path="/query", kind="api",
+            body_params=params, body_sha256=hashlib.sha256(what.encode()).hexdigest(),
+        )
+        shown = req.sql if len(req.sql) <= 300 else req.sql[:300] + "…"
+        d = await provider.permissions.check_all((fr,), f"{shown} (as {role or 'the default role'})")
+        if not d.allowed:
+            raise SnowflakeError(403, d.reason)
 
     def _rows(self, requested: int | None) -> int:
         return max(1, min(requested or self.max_rows, self.max_rows))
@@ -237,10 +253,12 @@ class SnowflakeSql(Transport):
         @router.post("/query")
         async def query(req: QueryRequest, identity: Identity = Depends(authed)) -> Any:
             async def go() -> Any:
-                if self.read_only and (why := read_only_violation(req.sql)):
-                    raise SnowflakeError(403, why)
                 role = self._role_for(req.role)
                 warehouse = req.warehouse or self.warehouse
+                for name in (role, warehouse):
+                    if name:
+                        _ident(name)
+                await self._permit(provider, identity, req, role, warehouse)
                 timeout = max(1, min(req.timeout or self.timeout, self.timeout))
                 rows = self._rows(req.max_rows)
 
@@ -287,9 +305,7 @@ def snowflake() -> Provider:
             SnowflakeSql(
                 account_url=url,
                 role=s.snowflake_role,
-                allowed_roles=s.snowflake_allowed_roles,
                 warehouse=s.snowflake_warehouse,
-                read_only=s.snowflake_read_only,
                 timeout=s.snowflake_timeout,
                 max_rows=s.snowflake_max_rows,
             )

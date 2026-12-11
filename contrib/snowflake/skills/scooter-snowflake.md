@@ -39,7 +39,7 @@ Request fields:
 | field       | default            | meaning                                          |
 |-------------|--------------------|--------------------------------------------------|
 | `sql`       | required           | one statement                                    |
-| `role`      | operator's role    | another role, only if the operator allows it     |
+| `role`      | operator's role    | another role; usually needs a person's approval  |
 | `warehouse` | operator's default | `use warehouse` before the query                 |
 | `timeout`   | broker default     | seconds to wait before returning the id          |
 | `max_rows`  | broker maximum     | rows returned (capped); `truncated` says if cut  |
@@ -57,10 +57,15 @@ agent-broker snowflake/query/<queryId>
 
 ## Rules
 
-- **Read-only.** One statement per request. It must start with SELECT, WITH,
-  SHOW, DESCRIBE/DESC, EXPLAIN or LIST. Anything else gets a 403. Do not try
-  to get around this. If a fix needs a write, describe the statement and hand
-  it to a human.
+- **One statement per request**, checked by its first keyword against the
+  deployment's permissions. By default only reads run (SELECT, WITH, SHOW,
+  DESCRIBE/DESC, EXPLAIN, LIST); writes, DDL, CALL, USE and SET get a 403.
+  Do not try to get around this. If a fix needs a write, describe the
+  statement and hand it to a human.
+- **A 403 starting `ask:`** means a person must approve it (a write the
+  deployment allows with approval, or another `role`). A card is in the
+  conversation: stop, tell the user you are waiting, and retry the same request
+  once it is approved.
 - **Always `LIMIT`** exploratory queries and filter on dates or partitions.
   Every query costs warehouse credits.
 - Prefer `count(*)`, `approx_count_distinct` and aggregates over pulling rows.
@@ -74,7 +79,7 @@ agent-broker snowflake/query/<queryId>
 |--------|------------------------------------------------------------------|
 | 400    | Snowflake rejected the SQL (syntax, privileges); see `error`     |
 | 401    | token missing or expired, and no new one came from a sign-in     |
-| 403    | blocked by the read-only guard, or a role you may not use        |
+| 403    | denied by permissions, or waiting on an approval (`ask:`)        |
 | 502    | Snowflake unreachable or returned something unexpected           |
 | 504    | Snowflake timed out                                              |
 

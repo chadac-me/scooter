@@ -28,33 +28,16 @@ in
         type = types.str;
         default = "";
         description = ''
-          Role every query runs under unless it names one of `allowedRoles`.
-          Empty keeps the session's default. This role, not the read-only
-          guard, is what really limits what agents can do: make it read-only.
-        '';
-      };
-      allowedRoles = mkOption {
-        type = types.listOf types.str;
-        default = [ ];
-        example = [ "ANALYST" "REPORTING" ];
-        description = ''
-          Roles a query may ask for instead of `role`. Empty allows none, so
-          agents can't switch to another role the token's user holds.
+          Role every query runs under unless it names another, which the `role`
+          capability of `permissions` decides (by default, a person approves it).
+          Empty keeps the session's default. This role, not the statement
+          check, is what really limits what agents can do: make it read-only.
         '';
       };
       warehouse = mkOption {
         type = types.str;
         default = "";
         description = "Warehouse used when a query names none. Empty keeps the session's default.";
-      };
-      readOnly = mkOption {
-        type = types.bool;
-        default = true;
-        description = ''
-          Reject statements other than SELECT/WITH/SHOW/DESCRIBE/EXPLAIN/LIST. A
-          guard against mistakes, not a security boundary: functions called from a
-          SELECT can still have side effects. Use a read-only `role` for that.
-        '';
       };
       timeout = mkOption {
         type = types.ints.positive;
@@ -78,14 +61,16 @@ in
           SNOWFLAKE_TOKENS_DIR = "/var/run/scooter/snowflake";
           SNOWFLAKE_TOKENS_SECRET = config.tokensSecret;
           SNOWFLAKE_ROLE = config.role;
-          SNOWFLAKE_ALLOWED_ROLES = builtins.toJSON config.allowedRoles;
           SNOWFLAKE_WAREHOUSE = config.warehouse;
-          SNOWFLAKE_READ_ONLY = lib.boolToString config.readOnly;
           SNOWFLAKE_TIMEOUT = toString config.timeout;
           SNOWFLAKE_MAX_ROWS = toString config.maxRows;
         };
       };
       skills."scooter-snowflake.md" = ./skills/scooter-snowflake.md;
+      # Each statement is checked by its leading keyword. `read-only` allows reads, asks
+      # for another role and denies the rest; `profile = [ "standard" ]` has a person approve writes.
+      # The check guards against mistakes, not a hostile query: give `role` only read access.
+      permissions = import ./permissions.nix { inherit lib; } // { profile = lib.mkDefault [ "read-only" ]; };
     };
   };
 }

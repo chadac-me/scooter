@@ -13,9 +13,7 @@ class SnowflakeSettings(ScooterBaseSettings):
     # The Secret mounted there: a refresh asks for its key `token`.
     snowflake_tokens_secret: str = "snowflake-tokens"
     snowflake_role: str = ""
-    snowflake_allowed_roles: list[str] = []
     snowflake_warehouse: str = ""
-    snowflake_read_only: bool = True
     snowflake_timeout: int = 300
     snowflake_max_rows: int = 10000
     # JSON [contrib]: scooter-local's `contribs.<name>.local.refresh`, set by its preset.

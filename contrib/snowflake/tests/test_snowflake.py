@@ -1,10 +1,12 @@
-"""snowflake: the read-only guard, the session setup each query sends, polling, roles, and the token file."""
+"""snowflake: permissions per statement and role, the session setup each query sends, polling, and the token file."""
 
 from __future__ import annotations
 
 import asyncio
 import importlib
 import json
+from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -13,11 +15,34 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from scooter_broker_lib import registry
+from scooter_broker_lib.forge.policy import Decision
+from scooter_broker_lib.permissions import Permissions
 from scooter_broker_lib.sources.file_token import FileTokenSource
 from scooter_broker_lib.types import Identity, Provider
 
 IDENT = Identity(conversation_id="c", namespace="ns", service_account="sa")
 URL = "https://example.snowflakecomputing.com"
+# The read-only default contrib.nix renders; examples/check.nix keeps the two equal.
+READ_ONLY = json.loads((Path(__file__).parent / "permissions.json").read_text())
+STANDARD = {**READ_ONLY, "rules": {**READ_ONLY["rules"], "write": "ask", "ddl": "ask", "procedures": "ask"}}
+
+
+class Asker:
+    """Approves capabilities in `approved` at the role in their scope, and records every ask."""
+
+    def __init__(self, approved: dict[str, str | None] | None = None) -> None:
+        self.approved, self.asked = approved or {}, []
+
+    async def ask(self, perms, needs, identity, asked) -> Decision:
+        self.asked.append(([n.capability for n in needs], [dict(n.scope) for n in needs], asked.what))
+        if all(n.capability in self.approved and self.approved[n.capability] in (None, n.scope.get("role"))
+               for n in needs):
+            return Decision.allow("approved")
+        return Decision.deny(f"ask:1 snowflake:{','.join(n.capability for n in needs)} needs approval")
+
+
+def perms(doc: dict = READ_ONLY, asker: Asker | None = None) -> Permissions:
+    return replace(Permissions.from_json("snowflake", doc), asker=asker or Asker())
 
 
 @pytest.fixture
@@ -25,37 +50,34 @@ def mod(monkeypatch, tmp_path):
     monkeypatch.setenv("SNOWFLAKE_ACCOUNT_URL", URL + "/")
     monkeypatch.setenv("SNOWFLAKE_TOKENS_DIR", str(tmp_path))
     monkeypatch.setenv("SNOWFLAKE_ROLE", "ANALYST")
-    monkeypatch.setenv("SNOWFLAKE_ALLOWED_ROLES", '["REPORTING"]')
     monkeypatch.setenv("SNOWFLAKE_WAREHOUSE", "WH")
     monkeypatch.setenv("SNOWFLAKE_MAX_ROWS", "500")
     import scooter_contrib_snowflake.broker_provider as m
     return importlib.reload(m), tmp_path
 
 
-@pytest.mark.parametrize("sql", [
-    "select 1",
-    "  -- note\n/* x; y */ WITH a AS (select 1) select * from a;",
-    "show warehouses like 'X'",
-    "describe table t",
-    "(select 1)",
-    "select ';' as semi",
-    "select $$a;b$$",
+@pytest.mark.parametrize("sql,keyword", [
+    ("select 1", "select"),
+    ("  -- note\n/* x; y */ WITH a AS (select 1) select * from a;", "with"),
+    ("show warehouses like 'X'", "show"),
+    ("(select 1)", "select"),
+    ("select*from t", "select"),
+    ("select ';' as semi", "select"),
+    ("select $$a;b$$", "select"),
+    ("DELETE from t", "delete"),
+    ("use role accountadmin", "use"),
 ])
-def test_read_only_allows(mod, sql):
+def test_statement_keyword(mod, sql, keyword):
     m, _ = mod
-    assert m.read_only_violation(sql) is None
+    assert m.statement_keyword(sql) == keyword
 
 
-@pytest.mark.parametrize("sql,why", [
-    ("delete from t", "DELETE"),
-    ("select 1; drop table t", "one statement"),
-    ("merge into t using s on 1=1", "MERGE"),
-    ("call sp()", "CALL"),
-    ("-- only a comment", "empty"),
-])
-def test_read_only_rejects(mod, sql, why):
+@pytest.mark.parametrize("sql,why", [("select 1; drop table t", "one statement"), ("-- only a comment", "empty")])
+def test_statement_keyword_rejects(mod, sql, why):
     m, _ = mod
-    assert why in m.read_only_violation(sql)
+    with pytest.raises(m.SnowflakeError) as e:
+        m.statement_keyword(sql)
+    assert e.value.status == 400 and why in e.value.message
 
 
 def test_registered_and_disabled_without_account(mod, monkeypatch):
@@ -63,8 +85,7 @@ def test_registered_and_disabled_without_account(mod, monkeypatch):
     p = registry._REGISTRY["snowflake"]()
     assert p.enabled and p.name == "snowflake"
     (t,) = p.transports
-    assert (t.account_url, t.role, t.allowed_roles, t.warehouse, t.read_only, t.max_rows) == (
-        URL, "ANALYST", ["REPORTING"], "WH", True, 500)
+    assert (t.account_url, t.role, t.warehouse, t.max_rows) == (URL, "ANALYST", "WH", 500)
     monkeypatch.setenv("SNOWFLAKE_ACCOUNT_URL", "")
     assert m.snowflake().enabled is False
 
@@ -102,9 +123,10 @@ def _transport(m, fake, **kw: Any):
     return m.SnowflakeSql(account_url=URL, client_factory=lambda **a: httpx.AsyncClient(transport=httpx.MockTransport(fake), **a), **kw)
 
 
-def _app(m, tmp_path, fake, **kw: Any) -> FastAPI:
+def _app(m, tmp_path, fake, permissions: Permissions | None = None, **kw: Any) -> FastAPI:
     t = _transport(m, fake, **kw)
-    p = Provider(name="snowflake", credential=FileTokenSource(tmp_path / "token"), transports=[t], enabled=True)
+    p = Provider(name="snowflake", credential=FileTokenSource(tmp_path / "token"), transports=[t], enabled=True,
+                 permissions=permissions or perms())
 
     async def authed() -> Identity:
         return IDENT
@@ -114,8 +136,8 @@ def _app(m, tmp_path, fake, **kw: Any) -> FastAPI:
     return app
 
 
-def _client(m, tmp_path, fake, **kw: Any) -> TestClient:
-    return TestClient(_app(m, tmp_path, fake, **kw))
+def _client(m, tmp_path, fake, permissions: Permissions | None = None, **kw: Any) -> TestClient:
+    return TestClient(_app(m, tmp_path, fake, permissions, **kw))
 
 
 def test_query_sets_session_then_polls(mod, monkeypatch):
@@ -142,18 +164,64 @@ def test_max_rows_is_capped(mod):
     assert len(c.get("/snowflake/query/01ab-cd").json()["rows"]) == 3
 
 
-def test_roles_are_limited_to_the_allowlist(mod):
+@pytest.mark.parametrize("sql", ["delete from t", "create table t (a int)", "call sp()", "use role ACCOUNTADMIN",
+                                 "alter session set query_tag = 'x'"])
+def test_read_only_by_default(mod, sql):
     m, d = mod
     (d / "token").write_text("tok")
     fake = Fake(polls=0)
-    c = _client(m, d, fake, allowed_roles=["REPORTING"])
+    r = _client(m, d, fake).post("/snowflake/query", json={"sql": sql})
+    assert r.status_code == 403 and "denied" in r.json()["error"], r.text
+    assert fake.sql == []
+
+
+def test_standard_asks_for_writes_and_runs_them_once_approved(mod):
+    m, d = mod
+    (d / "token").write_text("tok")
+    fake, asker = Fake(polls=0), Asker()
+    c = _client(m, d, fake, perms(STANDARD, asker))
+    r = c.post("/snowflake/query", json={"sql": "delete from t"})
+    assert r.status_code == 403 and r.json()["error"].startswith("ask:1 snowflake:write"), r.text
+    assert asker.asked == [(["write"], [{}], "delete from t (as ANALYST)")] and fake.sql == []
+    asker.approved["write"] = None
+    assert c.post("/snowflake/query", json={"sql": "delete from t"}).status_code == 200
+    assert fake.sql[-1] == "delete from t"
+    # USE stays unclassified, so it is denied whatever the profile.
+    assert c.post("/snowflake/query", json={"sql": "use role ACCOUNTADMIN"}).status_code == 403
+
+
+def test_another_role_needs_an_approval_for_that_role(mod):
+    m, d = mod
+    (d / "token").write_text("tok")
+    fake, asker = Fake(polls=0), Asker()
+    c = _client(m, d, fake, perms(asker=asker))
+    assert c.post("/snowflake/query", json={"sql": "select 1", "role": "analyst"}).status_code == 200
+    assert asker.asked == []
+    r = c.post("/snowflake/query", json={"sql": "select 1", "role": "reporting"})
+    assert r.status_code == 403 and "snowflake:role" in r.json()["error"]
+    assert asker.asked[-1][:2] == (["role"], [{"role": "REPORTING"}])
+    assert not any("reporting" in q.lower() for q in fake.sql)
+    asker.approved["role"] = "REPORTING"
     assert c.post("/snowflake/query", json={"sql": "select 1", "role": "reporting"}).status_code == 200
     assert "use role reporting" in fake.sql
-    r = c.post("/snowflake/query", json={"sql": "select 1", "role": "ACCOUNTADMIN"})
-    assert r.status_code == 403 and "ACCOUNTADMIN" in r.json()["error"] and "REPORTING" in r.json()["error"]
-    assert not any("ACCOUNTADMIN" in s for s in fake.sql)
-    # No allowlist: only the configured role.
-    assert _client(m, d, Fake(polls=0)).post("/snowflake/query", json={"sql": "select 1", "role": "REPORTING"}).status_code == 403
+    assert c.post("/snowflake/query", json={"sql": "select 1", "role": "ACCOUNTADMIN"}).status_code == 403
+    # An approved role does not open writes under read-only.
+    assert c.post("/snowflake/query", json={"sql": "delete from t", "role": "reporting"}).status_code == 403
+
+
+def test_nothing_runs_without_permissions(mod):
+    m, d = mod
+    (d / "token").write_text("tok")
+    t = _transport(m, Fake(polls=0))
+    p = Provider(name="snowflake", credential=FileTokenSource(d / "token"), transports=[t], enabled=True)
+
+    async def authed() -> Identity:
+        return IDENT
+
+    app = FastAPI()
+    app.include_router(t.routes(p, authed=authed), prefix="/snowflake")
+    r = TestClient(app).post("/snowflake/query", json={"sql": "select 1"})
+    assert r.status_code == 403 and "not loaded" in r.json()["error"]
 
 
 def test_identifiers_are_validated(mod):
@@ -173,9 +241,10 @@ def test_concurrent_queries_do_not_share_a_role(mod):
         await asyncio.sleep(0)
         return fake(req)
 
-    t = m.SnowflakeSql(account_url=URL, role="ANALYST", allowed_roles=["REPORTING"],
+    t = m.SnowflakeSql(account_url=URL, role="ANALYST",
                        client_factory=lambda **a: httpx.AsyncClient(transport=httpx.MockTransport(yielding), **a))
-    p = Provider(name="snowflake", credential=FileTokenSource(d / "token"), transports=[t], enabled=True)
+    p = Provider(name="snowflake", credential=FileTokenSource(d / "token"), transports=[t], enabled=True,
+                 permissions=perms(asker=Asker({"role": "REPORTING"})))
 
     async def authed() -> Identity:
         return IDENT
@@ -238,13 +307,6 @@ def test_expired_token_is_a_401(mod, answer):
     assert r.status_code == 401 and "refresh" in r.json()["error"]
 
 
-def test_write_mode_passes_anything(mod):
-    m, d = mod
-    (d / "token").write_text("tok")
-    fake = Fake(polls=0)
-    assert _client(m, d, fake, read_only=False).post("/snowflake/query", json={"sql": "create temp table x(a int)"}).status_code == 200
-
-
 async def _nosleep(_s: float) -> None:
     return None
 
@@ -285,7 +347,7 @@ def _refreshing_client(m, d, fake, monkeypatch, timeout: float = 30) -> TestClie
     src = RefreshingTokenSource(d / "token", secret="snowflake-tokens", key="token", refresh_url=REFRESH,
                                 refresh_timeout=timeout, poll_interval=0, client_factory=mock)
     t = _transport(m, fake)
-    p = Provider(name="snowflake", credential=src, transports=[t], enabled=True)
+    p = Provider(name="snowflake", credential=src, transports=[t], enabled=True, permissions=perms())
 
     async def authed() -> Identity:
         return IDENT
