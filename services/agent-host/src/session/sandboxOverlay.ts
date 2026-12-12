@@ -4,8 +4,8 @@
  * the same ConfigMap) can change the pod manifest without patching Scooter's code. The
  * ConfigMap is read on every create, parsed, and applied to the dict `sandboxManifest()`
  * returns. Objects deep-merge, scalars replace, arrays strategic-merge by `name`, and the
- * overlay wins everywhere except the PROTECTED_PATHS, which are re-asserted from the base
- * after the merge.
+ * overlay wins everywhere except the PROTECTED_PATHS and CONFINEMENT_PATHS, which are
+ * re-asserted from the base after the merge.
  */
 
 import { loadYaml } from "@kubernetes/client-node";
@@ -35,6 +35,16 @@ export const PROTECTED_PATHS: readonly string[] = [
   "spec.podTemplate.spec.containers[name=sandbox].env[name=CONVERSATION_ID]",
   "spec.podTemplate.spec.containers[name=sandbox].env[name=BROKER_URL]",
   "spec.podTemplate.spec.containers[name=sandbox].env[name=BROKER_TOKEN_PATH]",
+];
+
+/** Confinement fields, kept exactly as generated: unset stays unset. */
+export const CONFINEMENT_PATHS: readonly string[] = [
+  "spec.podTemplate.spec.hostUsers",
+  "spec.podTemplate.spec.runtimeClassName",
+  "spec.podTemplate.spec.hostPID",
+  "spec.podTemplate.spec.hostIPC",
+  "spec.podTemplate.spec.hostNetwork",
+  "spec.podTemplate.spec.containers[name=sandbox].securityContext",
 ];
 
 /** The overlay payload is malformed, thrown so the caller fails loudly rather than silently
@@ -204,14 +214,35 @@ function setPath(root: JsonObject, segs: Seg[], value: Json): void {
   else list.push(copy(value));
 }
 
-/** Force every PROTECTED_PATHS value back to what `base` had, skipping paths absent from `base`. */
+/** Remove the leaf at `segs` from `root`, if present. */
+function deletePath(root: JsonObject, segs: Seg[]): void {
+  const parent = getPath(root, segs.slice(0, -1));
+  const leaf = segs[segs.length - 1];
+  if (!parent.found || !isObject(parent.value)) return;
+  const holder = parent.value;
+  if (leaf.sel === undefined) {
+    delete holder[leaf.key];
+    return;
+  }
+  const list = holder[leaf.key];
+  if (Array.isArray(list)) {
+    holder[leaf.key] = list.filter((it) => !(isObject(it) && it[LIST_MERGE_KEY] === leaf.sel));
+  }
+}
+
+/** Restore protected paths from `base`; drop confinement paths it lacks. */
 export function reassertProtected(base: JsonObject, merged: JsonObject): JsonObject {
   const out = copy(merged);
   for (const path of PROTECTED_PATHS) {
     const segs = parsePath(path);
     const { value, found } = getPath(base, segs);
-    if (!found) continue;
-    setPath(out, segs, value);
+    if (found) setPath(out, segs, value);
+  }
+  for (const path of CONFINEMENT_PATHS) {
+    const segs = parsePath(path);
+    const { value, found } = getPath(base, segs);
+    if (found) setPath(out, segs, value);
+    else deletePath(out, segs);
   }
   return out;
 }
