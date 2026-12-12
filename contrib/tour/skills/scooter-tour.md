@@ -80,7 +80,8 @@ turn; never chain them.
    teaches itself: a "How to give feedback here" box at the top (select a line to
    comment, answer the question forms), two or three question fields, and one example
    comment from you on a line (POST `/api/annotations` with `"by": "agent"`), so they
-   see a thread before writing one. Write each answer back as a decision and reply in
+   see a thread before writing one. The comment just explains itself ("You can leave
+   comments like this on any line; each comes to me and I reply here"); no role-play. Write each answer back as a decision and reply in
    its thread.
 3. **Show it.** With an `anchor`, `ui_highlight` with `next_label` "Next". With a
    `settings_tab`, `settings_show`. That needs a sealed conversation: the first time,
