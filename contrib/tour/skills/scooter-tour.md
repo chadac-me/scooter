@@ -108,6 +108,9 @@ Around that:
   of stops (Leaflet from a CDN, served by `python3 -m http.server` as
   `webServices.<name>`). The Files demo doc is then the design for that same page, so
   the two steps tell one story: designed in Files, running in Services.
+  Point Review at it too (`review target`, see `scooter-web-review`), so the user can
+  pin a note on the page and watch it change. A static server must serve the page
+  under `$REVIEW_BASE`, because the proxy keeps that prefix.
 
 
 - **Read what's there first.** Before suggesting something to set up (a scheduled task,
