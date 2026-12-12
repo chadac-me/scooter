@@ -103,6 +103,13 @@ turn; never chain them.
 
 Around that:
 
+- **One demo for Services and Files.** When their own work has no ready example, build
+  a tiny web service as the demo: a one-page interactive map of a place with a handful
+  of stops (Leaflet from a CDN, served by `python3 -m http.server` as
+  `webServices.<name>`). The Files demo doc is then the design for that same page, so
+  the two steps tell one story: designed in Files, running in Services.
+
+
 - **Read what's there first.** Before suggesting something to set up (a scheduled task,
   a key), look at what they already have (`list_scheduled_tasks`, say) and build on it;
   never propose a duplicate.
