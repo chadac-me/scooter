@@ -48,7 +48,7 @@ export interface MetricsSink {
   hookRun?(attrs: { event: string; hook: string; decision: string }): void;
 
   /** A request was checked for a caller token, by verdict. */
-  callerAuth?(attrs: { result: string; enforced: boolean }): void;
+  callerAuth?(attrs: { result: string }): void;
 
   /** Flush + shut down the exporter (called on graceful shutdown). */
   shutdown(): Promise<void>;

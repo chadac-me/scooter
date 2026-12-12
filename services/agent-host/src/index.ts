@@ -149,7 +149,7 @@ import { createResourceLookup } from "./agent/resourceMapping.js";
 import { parseScooterEnv } from "./config/scooterEnv.js";
 import { resolverFromEnv, type AsyncIdentityResolver } from "./auth/identity.js";
 import { createWebhooksCallerVerifier } from "./auth/webhooksCaller.js";
-import { callerAuthFromEnv, parseCallerAuthMode, type CallerVerdict } from "./auth/callerAuth.js";
+import { callerAuthFromEnv, type CallerVerdict } from "./auth/callerAuth.js";
 import { withIdentityStore, createPgIdentityStore } from "./auth/identityStore.js";
 import { withAlbVerification } from "./auth/albVerify.js";
 import type { IncomingMessage } from "node:http";
@@ -2905,16 +2905,14 @@ const CALLER_WARN_INTERVAL_MS = 60_000;
 /** Counts each caller-auth verdict and warns about failures at most once a minute. */
 function callerVerdictReporter(metrics: MetricsSink): (verdict: CallerVerdict, req: import("node:http").IncomingMessage) => void {
   const warnedAt = new Map<CallerVerdict, number>();
-  const enforced = parseCallerAuthMode(process.env.CALLER_AUTH_MODE) === "enforce";
   return (verdict, req) => {
-    metrics.callerAuth?.({ result: verdict, enforced });
+    metrics.callerAuth?.({ result: verdict });
     if (verdict === "ok") return;
     const now = Date.now();
     if (now - (warnedAt.get(verdict) ?? 0) < CALLER_WARN_INTERVAL_MS) return;
     warnedAt.set(verdict, now);
     hostLog.warn("request without an authenticated caller", {
       verdict,
-      enforced,
       http_method: req.method,
       path: new URL(req.url ?? "/", "http://x").pathname,
       remote_address: req.socket.remoteAddress,
