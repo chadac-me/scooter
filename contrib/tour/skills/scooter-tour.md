@@ -71,6 +71,10 @@ turn; never chain them.
    For Files, lead with the use: "When we're designing complex systems with lots of open
    questions or diagrams, I'll often move into the **Files** view, where we work
    together inside a design document."
+   Write it as the **first thing in your turn**, before any other tool call: text that
+   comes after a tool result and before another tool call can reach the user folded
+   into reasoning, or not at all. If you must run a tool first, end the turn after the
+   explanation and ask on the next one.
 2. **Ask before you show** (`AskUserQuestion`), after the message: a short, plain
    question ("Want to try the Files view?"), since question cards don't render
    markdown. Options such as "Show me", "Tell me more", "Skip it".
