@@ -74,10 +74,15 @@ turn; never chain them.
    `settings_tab`, `settings_show`. That needs a sealed conversation: the first time,
    explain that sealing keeps this conversation private for good, so what they set up
    never leaves it, and call `seal_conversation`.
-4. **Check in, with a question.** Once they press Next or Done, offer the follow-ups
-   that fit as options: how it works, what to watch out for, trying it now ("open a
-   terminal and run the tests"), or moving on. Go deeper only as far as they pick, one
-   level per answer; doing beats pointing.
+4. **Check in, with a question.** Once they press Next or Done, ask whether they want
+   a follow-up, with options such as:
+   - "Does this make sense?" (anything unclear, explained another way),
+   - "How would I use this?" (an example from their own work),
+   - "How does it work?" (the technical details, now that they've asked),
+   - "Let's try it" (do a small, real thing with it now),
+   - "Next" (move on).
+   Every answer ends in another question, so they steer: go one level deeper per pick,
+   and move on only when they say so. Doing beats pointing.
 
 Around that:
 
