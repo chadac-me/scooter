@@ -25,6 +25,13 @@ const manifest = (overlay?: Obj): Obj =>
     ...(overlay ? { overlay } : {}),
   }) as Obj;
 
+const confinedManifest = (overlay?: Obj): Obj =>
+  sandboxManifest("c1", "conv-c1", "sandbox-c1", "img:latest", "agent-sandbox", "agent-broker", "10Gi", true, {
+    sandboxRuntimeClass: "crun",
+    userNamespace: true,
+    ...(overlay ? { overlay } : {}),
+  }) as Obj;
+
 const container = (m: Obj): Obj => {
   const c = m.spec.podTemplate.spec.containers.find((x: Obj) => x.name === "sandbox");
   if (!c) throw new Error("no sandbox container");
@@ -201,6 +208,52 @@ describe("sandboxManifest(overlay)", () => {
     const env = envOf(m);
     expect(env.MY_TOOL_URL).toBe("http://tool.ns.svc:8080");
     expect(env.BROKER_URL).toMatch(/^http:\/\/agent-broker/);
+  });
+
+  it("cannot re-enable host users or privilege on a user-namespaced sandbox", () => {
+    const m = confinedManifest({
+      spec: {
+        podTemplate: {
+          spec: {
+            hostUsers: true,
+            runtimeClassName: "runc",
+            containers: [
+              {
+                name: "sandbox",
+                securityContext: { privileged: true, capabilities: { add: ["SYS_ADMIN", "NET_ADMIN"] } },
+              },
+            ],
+          },
+        },
+      },
+    });
+    const ps = m.spec.podTemplate.spec;
+    expect(ps.hostUsers).toBe(false);
+    expect(ps.runtimeClassName).toBe("crun");
+    expect(container(m).securityContext).toEqual(container(confinedManifest()).securityContext);
+    expect(container(m).securityContext.privileged).toBeUndefined();
+  });
+
+  it("removes confinement fields the generated manifest leaves unset", () => {
+    const m = manifest({
+      spec: {
+        podTemplate: {
+          spec: {
+            hostUsers: true,
+            hostPID: true,
+            hostIPC: true,
+            hostNetwork: true,
+            runtimeClassName: "runc",
+            containers: [{ name: "sandbox", securityContext: { privileged: true } }],
+          },
+        },
+      },
+    });
+    const ps = m.spec.podTemplate.spec;
+    for (const k of ["hostUsers", "hostPID", "hostIPC", "hostNetwork", "runtimeClassName"]) {
+      expect(ps).not.toHaveProperty(k);
+    }
+    expect(container(m)).not.toHaveProperty("securityContext");
   });
 
   it("cannot break protected fields end to end", () => {
