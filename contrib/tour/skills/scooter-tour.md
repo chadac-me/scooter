@@ -76,6 +76,12 @@ turn; never chain them.
    markdown. Options such as "Show me", "Tell me more", "Skip it".
    Nothing appears on their screen until they pick "Show me"; a card or highlight that
    pops up before they've read why is confusing.
+   For Files, "Show me" means a short sample design doc, written for their work, that
+   teaches itself: a "How to give feedback here" box at the top (select a line to
+   comment, answer the question forms), two or three question fields, and one example
+   comment from you on a line (POST `/api/annotations` with `"by": "agent"`), so they
+   see a thread before writing one. Write each answer back as a decision and reply in
+   its thread.
 3. **Show it.** With an `anchor`, `ui_highlight` with `next_label` "Next". With a
    `settings_tab`, `settings_show`. That needs a sealed conversation: the first time,
    explain that sealing keeps this conversation private for good, so what they set up
