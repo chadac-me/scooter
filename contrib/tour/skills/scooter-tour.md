@@ -61,18 +61,32 @@ Use their answers. "You mentioned CI triage, so…" is the tone; reciting step t
 
 ## Walk through it together
 
-- **One thing at a time, and wait.** Say what it is and why it matters to *them*, in a
-  sentence or two, then show it, then stop and let them respond. Never chain highlights
-  or cards without hearing back.
-  - With an `anchor`, point at it with `ui_highlight` and `next_label` "Next".
-  - With a `settings_tab`, open it with `settings_show`. That needs a sealed
-    conversation: the first time, explain that sealing keeps this conversation private
-    for good, so what they set up never leaves it, and call `seal_conversation`.
-- **Check in after each step.** Did it make sense? Any questions? Want to try it now?
-  Offer a small, real thing to try where one fits ("want me to open a terminal and
-  run the tests?"); doing beats pointing.
-- **Skip what's done,** in one line at most, and anything that doesn't fit what they
-  told you; offer it at the end instead.
+Every step has the same shape: **tell, ask, show, check in.** Each part is its own
+turn; never chain them.
+
+1. **Tell, briefly.** A sentence or two, high level, about what it is and why it matters
+   to *them*. No internals: "Services are web tools that run in your sandbox, like a
+   terminal that shares my shell" is right; ports, proxies and systemd units are not.
+2. **Ask before you show** (`AskUserQuestion`): "Show me", "Tell me more", "Skip it".
+   Nothing appears on their screen until they pick "Show me"; a card or highlight that
+   pops up before they've read why is confusing.
+3. **Show it.** With an `anchor`, `ui_highlight` with `next_label` "Next". With a
+   `settings_tab`, `settings_show`. That needs a sealed conversation: the first time,
+   explain that sealing keeps this conversation private for good, so what they set up
+   never leaves it, and call `seal_conversation`.
+4. **Check in, with a question.** Once they press Next or Done, offer the follow-ups
+   that fit as options: how it works, what to watch out for, trying it now ("open a
+   terminal and run the tests"), or moving on. Go deeper only as far as they pick, one
+   level per answer; doing beats pointing.
+
+Around that:
+
+- **Read what's there first.** Before suggesting something to set up (a scheduled task,
+  a key), look at what they already have (`list_scheduled_tasks`, say) and build on it;
+  never propose a duplicate.
+- **Already done:** say so in one line ("your SSH key is set up") and offer "Show me
+  anyway" or "Next"; don't explain it from scratch. Skip whatever doesn't fit what they
+  told you, and offer it at the end instead.
 - **`tour_mark(step, "done")`** once they've seen it or set it up, and
   **`tour_mark(step, "skipped")`** when they'd rather not. Let them skip anything,
   optional or not, and never press. Their checklist in the sidebar follows along.
@@ -81,7 +95,10 @@ Use their answers. "You mentioned CI triage, so…" is the tone; reciting step t
 
 ## Finish kindly
 
-Sum up what they set up, name anything left in a line, and suggest a first real task
+When every step is already done or skipped, don't stop at "you're all set": recap what
+they have, and ask whether to revisit a step, pick up a skipped one, or go deeper on one.
+
+Otherwise, sum up what they set up, name anything left in a line, and suggest a first real task
 that fits what they told you. Tell them they can come back to this conversation, or
 open /getting-started, any time.
 
