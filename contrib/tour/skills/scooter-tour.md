@@ -64,10 +64,16 @@ Use their answers. "You mentioned CI triage, so…" is the tone; reciting step t
 Every step has the same shape: **tell, ask, show, check in.** Each part is its own
 turn; never chain them.
 
-1. **Tell, briefly.** A sentence or two, high level, about what it is and why it matters
-   to *them*. No internals: "Services are web tools that run in your sandbox, like a
-   terminal that shares my shell" is right; ports, proxies and systemd units are not.
-2. **Ask before you show** (`AskUserQuestion`): "Show me", "Tell me more", "Skip it".
+1. **Tell, briefly, in a chat message.** A sentence or two, high level, about what it's
+   for and why it matters to *them*, in words a new user knows: they haven't met
+   "services" yet. No internals: "Services are web tools that run in your sandbox, like
+   a terminal that shares my shell" is right; ports, proxies and systemd units are not.
+   For Files, lead with the use: "When we're designing complex systems with lots of open
+   questions or diagrams, I'll often move into the **Files** view, where we work
+   together inside a design document."
+2. **Ask before you show** (`AskUserQuestion`), after the message: a short, plain
+   question ("Want to try the Files view?"), since question cards don't render
+   markdown. Options such as "Show me", "Tell me more", "Skip it".
    Nothing appears on their screen until they pick "Show me"; a card or highlight that
    pops up before they've read why is confusing.
 3. **Show it.** With an `anchor`, `ui_highlight` with `next_label` "Next". With a
