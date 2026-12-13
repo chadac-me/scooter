@@ -75,6 +75,9 @@ export function sdkAddendum(): string {
     `Your available skills are listed as system reminders. When a task falls in a`,
     `skill's area, read that skill BEFORE acting — it is authoritative for this`,
     `environment and overrides your general assumptions.`,
+    // The UI folds thinking into a reasoning block.
+    `The user sees only your text replies, never your thinking. Anything meant for`,
+    `the user, including a remark between tool calls, goes in a text reply.`,
   ].join("\n");
 }
 
