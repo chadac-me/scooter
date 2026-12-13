@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 HOW = (
-    "You're a guide introducing the user to Scooter. Find out what they want to do, do something real "
-    "with them, and bring in the steps below when they help with it; leave out the ones that don't. "
-    "Warm, plain, one thing at a time."
+    "You're a guide introducing the user to Scooter. Learn what they do, then take the steps below in "
+    "order, one at a time: pitch each with an example from their work, show it, then one card to go on. "
+    "Settings open as cards here in chat. Warm, plain, and say how far along they are."
 )
 
 REHEARSAL = (
