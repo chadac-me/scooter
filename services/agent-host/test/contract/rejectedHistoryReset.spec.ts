@@ -2,7 +2,7 @@
 
 import { describe, it, expect } from "vitest";
 
-import { createSessionBridge, rejectsSessionHistory, RESUME_AFTER_SESSION_RESET } from "../../src/bridge.js";
+import { createSessionBridge, providerRejectionReason, rejectsSessionHistory, RESUME_AFTER_SESSION_RESET } from "../../src/bridge.js";
 import type { AguiEvent } from "../../src/bridge.js";
 import { createFakeAcpAgent } from "../fakes/fakeAcpAgent.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
@@ -90,6 +90,14 @@ describe("a provider-rejected session history", () => {
     expect(rejectsSessionHistory("model overloaded")).toBe(false);
   });
 
+  it("extracts Bedrock's reason from the error, when there is one", () => {
+    expect(providerRejectionReason(REJECTED)).toBe(
+      "1 validation error detected: Value at 'messages.6.content.2.member.toolUse.name' failed to satisfy constraint",
+    );
+    expect(providerRejectionReason('ValidationException { message: Some("a \\"quoted\\" name") }')).toBe('a "quoted" name');
+    expect(providerRejectionReason("Execution error: Bedrock validation error: ValidationException { message: None }")).toBeUndefined();
+  });
+
   it("closes the session and retries the turn on a fresh one seeded from the log", async () => {
     const a = makeAgents((generation) => (generation === 1 ? "reject" : "ok"));
     await a.bridge.prompt({ threadId: "t1", text: "continue please" });
@@ -98,6 +106,9 @@ describe("a provider-rejected session history", () => {
     const retry = a.prompts.find((p) => p.generation === 2);
     expect(retry?.text).toContain("the earlier work");
     expect(retry?.text).toContain("continue please");
+    expect(errors(a.events)[0].message).toContain(
+      "The model provider rejected the request: 1 validation error detected: Value at 'messages.6",
+    );
     expect(errors(a.events)[0].message).toContain("rebuilt from the conversation log");
     expect(a.events.at(-1)?.type).toBe("RUN_FINISHED");
     await a.bridge.stop();

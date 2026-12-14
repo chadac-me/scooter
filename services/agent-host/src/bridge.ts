@@ -196,6 +196,12 @@ export function rejectsSessionHistory(raw: string): boolean {
   return /Bedrock validation error/i.test(raw);
 }
 
+/** Bedrock's own reason, unescaped from goose's Rust debug output. */
+export function providerRejectionReason(raw: string): string | undefined {
+  const m = /ValidationException \{ message: Some\("((?:[^"\\]|\\.)*)"\)/.exec(raw);
+  return m?.[1].replace(/\\(.)/g, "$1");
+}
+
 /** How one run ended, as the pump needs it. */
 interface RunResult {
   runId: RunId;
@@ -1636,16 +1642,18 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           const willResume =
             (lostContainer || badHistory) && st.sawActivity === true && !noSandbox && !resumeInputs.has(input) && queue.length === 0;
           log.warn("acp prompt rejected", { run_id: runId, error: { message: raw, code: errorCode(err) }, saw_activity: st.sawActivity === true, retry: replaySafe, reset_session: badHistory });
+          const reason = badHistory ? providerRejectionReason(raw) : undefined;
+          const shown = reason ? `The model provider rejected the request: ${reason.replace(/[.\s]*$/, "")}.` : clarifyRunError(raw);
           const reset = badHistory ? " The agent's session was rebuilt from the conversation log, dropping the history the provider rejected." : "";
           emit({
             type: "RUN_ERROR",
             message: noSandbox
               ? `${raw} Nothing was sent to the agent; send the message again to retry.`
               : replaySafe
-                ? `${clarifyRunError(raw)}${reset}`
+                ? `${shown}${reset}`
                 : willResume
-                  ? `${clarifyRunError(raw)}${reset} The turn was interrupted after it had started working; the agent will be asked to check its work and continue${badHistory ? "" : " once it reconnects"}.`
-                  : `${clarifyRunError(raw)}${reset} The turn was ${st.sawActivity ? "interrupted after it had started working" : "already retried once"}, so it was not retried automatically; send a message to continue.`,
+                  ? `${shown}${reset} The turn was interrupted after it had started working; the agent will be asked to check its work and continue${badHistory ? "" : " once it reconnects"}.`
+                  : `${shown}${reset} The turn was ${st.sawActivity ? "interrupted after it had started working" : "already retried once"}, so it was not retried automatically; send a message to continue.`,
             ...(noSandbox ? { code: "sandbox_unavailable" } : {}),
           });
           st.resume = willResume ? (badHistory ? RESUME_AFTER_SESSION_RESET : RESUME_AFTER_DISCONNECT) : undefined;
