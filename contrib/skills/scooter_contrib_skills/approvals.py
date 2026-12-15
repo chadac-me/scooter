@@ -1,4 +1,4 @@
-"""Proposed skill sources, which only the user's Approve adds to or removes from Settings.
+"""Proposed personal skill sources, which only the user's Approve adds to or removes from Settings.
 
 A source is named by its kind and spec. `before` is the skill filter of the matching
 source when the agent proposed it (None when there was none), and Approve refuses
@@ -36,7 +36,7 @@ def card(req: ApprovalRequest[Proposed]) -> Card:
     """ui/SourceCard.tsx draws `data`."""
     p = req.payload
     verb = "remove" if p.op == REMOVE else ("change" if p.before is not None else "add")
-    return Card(message=f"The agent proposes to {verb} the {p.kind} skill source {p.spec}: {p.summary}", data=asdict(p))
+    return Card(message=f"The agent proposes to {verb} the personal {p.kind} skill source {p.spec}: {p.summary}", data=asdict(p))
 
 
 class Stale(Exception):
@@ -60,19 +60,19 @@ def source_approvals(store: SkillSourceStore) -> Approvals[Proposed]:
         if p.op == REMOVE:
             assert current is not None
             await store.delete(req.owner, current.id)
-            return Decision(f"The user approved removing the skill source {p.spec}; its skills go from the next message.")
+            return Decision(f"The user approved removing the personal skill source {p.spec}; its skills go from the next message.")
         if current is None:
             await store.create(req.owner, kind=p.kind, spec=p.spec, skills=tuple(p.skills))
         else:
             await store.update(req.owner, current.id, skills=tuple(p.skills), enabled=True)
         return Decision(
-            f"The user approved the skill source {p.spec}; its skills are installed before their next message."
+            f"The user approved the personal skill source {p.spec}; its skills are installed before their next message."
         )
 
     @changes.on("deny")
     async def deny(req: ApprovalRequest[Proposed], who: Approver) -> Decision:
         return Decision(
-            f"The user denied your change to the skill source {req.payload.spec}. "
+            f"The user denied your change to the personal skill source {req.payload.spec}. "
             f"Don't propose it again unless they ask; they manage sources at {SETTINGS}."
         )
 

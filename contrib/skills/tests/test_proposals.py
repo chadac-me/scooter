@@ -1,4 +1,4 @@
-"""An agent only proposes skill sources; the user's Approve writes them."""
+"""An agent only proposes personal skill sources; the user's Approve writes them."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ VIEWS = {
     "alice-shared": {"owner": "alice", "visibility": "shared"},
 }
 
-TOOLS = ("skill_sources_list", "skill_source_propose", "skill_source_remove")
+TOOLS = ("user_skill_sources_list", "user_skill_source_propose", "user_skill_source_remove")
 REPO = "anthropics/skills"
 
 
@@ -103,7 +103,7 @@ def ctx(conversation: str) -> ToolContext:
 
 
 async def propose(conv="alice-private", kind="github", spec=REPO, skills=(), summary="Anthropic's skills."):
-    return await mcp_tools.skill_source_propose(
+    return await mcp_tools.user_skill_source_propose(
         kind=kind, spec=spec, skills=list(skills), summary=summary, ctx=ctx(conv),
     )
 
@@ -153,10 +153,10 @@ async def test_approve_refuses_once_the_source_changed(app, store, cards):
 
 
 async def test_remove_needs_a_source_and_approval(app, store, cards):
-    missing = await mcp_tools.skill_source_remove(kind="github", spec=REPO, summary="Unused.", ctx=ctx("alice-private"))
+    missing = await mcp_tools.user_skill_source_remove(kind="github", spec=REPO, summary="Unused.", ctx=ctx("alice-private"))
     assert missing.is_error
     await store.create("alice", kind="github", spec=REPO, skills=())
-    assert not (await mcp_tools.skill_source_remove(kind="github", spec=REPO, summary="Unused.", ctx=ctx("alice-private"))).is_error
+    assert not (await mcp_tools.user_skill_source_remove(kind="github", spec=REPO, summary="Unused.", ctx=ctx("alice-private"))).is_error
     assert len(await store.list("alice")) == 1
     await decide(app, cards.raised[0]["request_id"])
     assert await store.list("alice") == []

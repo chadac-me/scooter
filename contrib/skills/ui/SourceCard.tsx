@@ -51,16 +51,16 @@ export default function SourceCard({ message, data, view, options, blocked, busy
   const url = sourceUrl(c.kind, c.spec);
   const title =
     c.op === "remove"
-      ? "Remove this skill source?"
+      ? "Remove this personal skill source?"
       : c.before
         ? "Change which skills this source installs?"
-        : "Add this skill source to all your sandboxes?";
+        : "Add this personal skill source to all your sandboxes?";
   return (
     <div className={cn("space-y-3", !detail && "rounded-lg border bg-muted/40 p-3")} data-testid="skills-source-card">
       <div className="flex flex-wrap items-center gap-2">
         <p className={cn("font-semibold", detail ? "text-lg" : "text-sm")}>{title}</p>
         <span className="rounded-full border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-xs">
-          Every sandbox
+          Only you · every sandbox
         </span>
       </div>
       <p className="text-sm" data-testid="skills-source-summary">
@@ -87,8 +87,8 @@ export default function SourceCard({ message, data, view, options, blocked, busy
         <dd>{filterText(c.op === "remove" ? c.before! : c.skills)}</dd>
       </dl>
       <p className="text-xs text-muted-foreground">
-        Its skills are third-party instructions your agent will follow. Manage sources any time under Skill sources in
-        Settings.
+        Its skills are third-party instructions your agent will follow, in your conversations only. Manage your sources
+        any time under Skill sources in Settings.
       </p>
       <div className={cn("flex gap-2", detail ? "flex-row-reverse justify-start" : "flex-col")}>
         {options.map((o) => (

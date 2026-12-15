@@ -42,13 +42,13 @@ async def _is_private(ctx: ToolContext) -> bool:
     return await _acting(ctx) is not None
 
 
-_OUTSIDE = "skill sources can be changed only from the owner's private, untainted conversation"
+_OUTSIDE = "personal skill sources can be changed only from the owner's private, untainted conversation"
 
 
 @gate(_is_private)
 @mcp.tool
-async def skill_sources_list(ctx: ToolContext = ToolContextDep) -> ToolResult:
-    """The user's skill sources (Settings → Skill sources), installed into every sandbox of theirs, plus changes awaiting approval."""
+async def user_skill_sources_list(ctx: ToolContext = ToolContextDep) -> ToolResult:
+    """The user's personal skill sources (Settings → Skill sources), installed into every sandbox of theirs only, plus changes awaiting approval."""
     user = await _acting(ctx)
     if user is None or _store is None or _changes is None:
         return ToolResult.error(_OUTSIDE)
@@ -57,7 +57,7 @@ async def skill_sources_list(ctx: ToolContext = ToolContextDep) -> ToolResult:
         f"- {s.kind} {s.spec}: {', '.join(s.skills) if s.skills else 'every skill'}{'' if s.enabled else ' (off)'}"
         for s in sources
     ]
-    out = "\n".join(lines) if lines else "The user has no skill sources."
+    out = "\n".join(lines) if lines else "The user has no personal skill sources."
     pending = await _changes.pending(owner=user)
     if pending:
         out += "\n\nAwaiting the user's approval: " + ", ".join(f"{p.payload.op} {p.payload.spec}" for p in pending) + "."
@@ -66,10 +66,10 @@ async def skill_sources_list(ctx: ToolContext = ToolContextDep) -> ToolResult:
 
 @gate(_is_private)
 @mcp.tool
-async def skill_source_propose(
+async def user_skill_source_propose(
     kind: str, spec: str, skills: list[str], summary: str, ctx: ToolContext = ToolContextDep,
 ) -> ToolResult:
-    """Ask the user to add a skill source to every sandbox of theirs, or change which skills an existing one installs.
+    """Ask the user to add a personal skill source to every sandbox of theirs, or change which skills an existing one installs.
 
     Only after the user asked for it or agreed to it (see the scooter-skills skill).
     `kind` is `skills.sh` (what you would pass to `npx skills add`) or `github`
@@ -96,8 +96,8 @@ async def skill_source_propose(
 
 @gate(_is_private)
 @mcp.tool
-async def skill_source_remove(kind: str, spec: str, summary: str, ctx: ToolContext = ToolContextDep) -> ToolResult:
-    """Ask the user to remove one of their skill sources. `summary` says why, in a sentence or two.
+async def user_skill_source_remove(kind: str, spec: str, summary: str, ctx: ToolContext = ToolContextDep) -> ToolResult:
+    """Ask the user to remove one of their personal skill sources. `summary` says why, in a sentence or two.
 
     It shows as a card the user approves; carry on, and tell them it is waiting.
     """
@@ -133,7 +133,7 @@ async def _propose(ctx: ToolContext, user: str, change: Proposed) -> ToolResult:
     except (TooManyPending, ConditionsUnmet) as e:
         return _refused(str(e))
     return ToolResult.ok(
-        f"Proposed to {change.op} the skill source {change.spec}; it is waiting for the user's approval in this "
+        f"Proposed to {change.op} the personal skill source {change.spec}; it is waiting for the user's approval in this "
         "conversation and in their Approvals inbox, and applies only once they approve."
     )
 

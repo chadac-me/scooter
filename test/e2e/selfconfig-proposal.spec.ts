@@ -93,7 +93,7 @@ test.describe("self-config proposals", () => {
 
     const res = await raise(request, base, conv, "skills", {
       request_id: `skills-${Date.now()}`,
-      message: "The agent proposes to add the github skill source anthropics/skills: for PDFs",
+      message: "The agent proposes to add the personal github skill source anthropics/skills: for PDFs",
       kind: "skills.source",
       data: {
         op: "put",
