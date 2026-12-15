@@ -108,7 +108,7 @@
     }
   },
   "settings.appearance": {
-    "label": "Appearance settings",
+    "label": "Theme settings",
     "description": "Theme, and light or dark mode.",
     "reveal": {
       "route": "settings/appearance"

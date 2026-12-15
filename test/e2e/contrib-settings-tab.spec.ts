@@ -10,7 +10,7 @@
 import { type Page } from "@playwright/test";
 import { test, expect } from "./fixtures.js";
 
-const ECHO = { contrib: "echo", label: "Echo", order: 15, entry: "echo/ui/SettingsTab.tsx" };
+const ECHO = { contrib: "echo", label: "Echo", section: "integrations", order: 15, entry: "echo/ui/SettingsTab.tsx" };
 
 async function serveTabs(page: Page, settingsTabs: Record<string, unknown>) {
   await page.route("**/contrib/manifest.json", (route) =>
@@ -83,7 +83,7 @@ test.describe("contrib settings tabs", () => {
     await expect(page.locator('[data-testid="settings-page"]')).toBeVisible({ timeout: 20_000 });
     await openTabs(page);
     await expect(page.locator('[data-testid="settings-tab-echo"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="settings-tab-tasks"]')).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator('[data-testid="settings-tab-appearance"]')).toHaveAttribute("aria-selected", "true");
   });
 
   for (const [name, broken] of [
