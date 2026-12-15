@@ -136,6 +136,7 @@ in
 
     config = {
       src = ./.;
+      sandbox.module = ./sandbox.nix;
       services.broker = {
         enable = true;
         env = lib.mkIf config.server.enable {
