@@ -49,7 +49,7 @@ export const SETTINGS_TABS = [
   { id: "hooks", label: "Hooks", section: "sandbox", order: 30 },
   { id: "tasks", label: "Scheduled Tasks", section: "sandbox", order: 50 },
   { id: "claude", label: "Bring Your Own Claude", section: "integrations", order: 30 },
-  { id: "admin", label: "Admin Area", section: "admin", order: 10 },
+  { id: "admin", label: "Users and Roles", section: "admin", order: 10 },
 ] as const satisfies readonly { id: string; label: string; section: SettingsSection; order: number }[];
 
 export type BuiltinTab = (typeof SETTINGS_TABS)[number]["id"];
