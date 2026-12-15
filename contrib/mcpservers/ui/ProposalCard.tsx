@@ -78,7 +78,7 @@ export default function ProposalCard({ message, data, view, options, blocked, bu
         </div>
       )}
       <p className="text-xs text-muted-foreground">
-        Your own servers from Settings → MCP servers, started in every sandbox of yours; not this sandbox's
+        Your own servers from MCP servers in Settings, started in every sandbox of yours; not this sandbox's
         or the deployment's. Nothing changes unless you approve.
       </p>
       <div className={cn("flex gap-2", detail ? "flex-row-reverse justify-start" : "flex-col")}>
