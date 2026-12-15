@@ -36,7 +36,9 @@ A skill can be **disabled** without deleting it; a disabled skill is never injec
 
 !!! tip "Ask Scooter to write it"
     Skills are just markdown. Finishing a task and wishing the agent had known something up
-    front is the best moment to ask it to draft the skill, then paste it in.
+    front is the best moment to ask it for the skill. In a private conversation, with the
+    `selfconfig` contrib enabled, it proposes the skill on a card showing exactly what gets
+    saved, and nothing is saved until you approve it. Elsewhere, ask for a draft and paste it in.
 
 ## Replacing a built-in
 
@@ -75,6 +77,8 @@ Settings → Skills → **Skill sources** installs skill packages there in every
 
 A source can be limited to named skills. A built-in or personal skill with the same name
 always wins. In the sandbox, `scooter-skills status` shows any source that failed to install.
+In a private conversation the agent can also propose a source, which is added only once
+you approve its card.
 
 ## Where they reach the agent
 
