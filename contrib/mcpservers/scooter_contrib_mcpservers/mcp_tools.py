@@ -1,8 +1,4 @@
-"""mcpservers' agent tools, listed only in the owner's private, untainted conversation.
-
-The user is always the conversation's acting user, never an argument. An agent reads
-the server list and proposes changes; only the user's approval writes them.
-"""
+"""Agent MCP server tools, for the owner's private conversation only."""
 
 from __future__ import annotations
 

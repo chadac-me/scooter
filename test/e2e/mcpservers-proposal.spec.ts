@@ -1,9 +1,4 @@
-/**
- * Tier 3 E2E for the mcpservers contrib's proposal card. The broker raises it like any contrib
- * approval (POST /conversations/:id/approvals/mcpservers, kind `mcpservers.server`), drawn by
- * the contrib's real ui/ProposalCard.tsx: the agent's summary, the command that will run, and
- * for a change the diff against what is installed.
- */
+/** E2E: the mcpservers proposal card shows summary, command and diff. */
 
 import { type APIRequestContext, type Page } from "@playwright/test";
 import { test, expect, shot } from "./fixtures.js";

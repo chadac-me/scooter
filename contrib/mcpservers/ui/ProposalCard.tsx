@@ -1,9 +1,4 @@
-/**
- * ProposalCard: the Approvals card for a `mcpservers.server` request, an agent's
- * proposal to add, change or remove one of the user's MCP servers (approvals.py's
- * card). The agent's summary comes first, labelled as its words; below it, what will
- * actually run and, for a change, how that differs from what is installed.
- */
+/** Approvals card for an agent's MCP server proposal. */
 
 import { Button, cn, type InterruptRendererProps } from "@/src/contrib/sdk";
 

@@ -1,9 +1,4 @@
-"""Server proposals: an agent's add, change or removal of one of the user's MCP servers.
-
-The requests, their routes at /mcpservers/approvals and their cards are
-scooter_broker_lib.approvals; this module is the card and the two verbs. Only
-Approve writes the server list, and only if the server is still as the card showed it.
-"""
+"""Agent proposals for MCP servers; only the user's Approve writes."""
 
 from __future__ import annotations
 
