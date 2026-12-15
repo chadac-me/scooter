@@ -192,6 +192,7 @@ export const RESUME_AFTER_SESSION_RESET =
 
 /** The provider rejected the history; resending it fails again. */
 export function rejectsSessionHistory(raw: string): boolean {
+  // TODO: detect rejected history provider-neutrally, not by Bedrock text.
   // A too-long prompt reads "Failed to call Bedrock" instead.
   return /Bedrock validation error/i.test(raw);
 }
