@@ -90,7 +90,7 @@ export interface TabRow {
   contrib?: string;
 }
 
-/** The `scooter.roles` role that sees the Admin Area. */
+/** The `scooter.roles` role that sees Users and Roles. */
 export const ADMIN_ROLE = "admin";
 
 /** Built-in tabs only admins see. */

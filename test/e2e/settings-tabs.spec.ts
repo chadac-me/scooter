@@ -119,7 +119,7 @@ test.describe("settings page tabs", () => {
     expect(text, "a JSON parser error must never reach the user").not.toMatch(/Unexpected token|not valid JSON/i);
   });
 
-  test("the Admin Area is hidden from anyone not in the admin role", async ({ chat, page }) => {
+  test("Users and Roles is hidden from anyone not in the admin role", async ({ chat, page }) => {
     await chat.open();
     await page.goto("/settings/admin");
     await expect(page.locator('[data-testid="settings-page"]')).toBeVisible({ timeout: 20_000 });

@@ -112,7 +112,7 @@ describe("tab list and resolution", () => {
     ]);
   });
 
-  it("hides the Admin Area from anyone not in the admin role", () => {
+  it("hides Users and Roles from anyone not in the admin role", () => {
     expect(settingsTabList({}).map((t) => t.id)).not.toContain("admin");
     expect(resolveTab("admin", settingsTabList({}))).toBe(DEFAULT_TAB);
   });
