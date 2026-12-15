@@ -1,4 +1,4 @@
-"""The scooter-api plugin against a real Otter Wiki app; skipped where otterwiki isn't installed."""
+"""The scooter-api plugin against a real Otter Wiki app."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def client(tmp_path_factory):
         AUTH_ROLES_ADMIN="chad@example.com",
         RETAIN_PAGE_NAME_CASE="True",
     )
-    # The deployment puts the plugin and its dist-info on the path the same way.
+    # Mirrors the deployment: plugin and dist-info on sys.path.
     sys.path.insert(0, str(PLUGIN_DIR))
     importlib.invalidate_caches()
     from otterwiki.server import app

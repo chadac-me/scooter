@@ -1,9 +1,4 @@
-"""A JSON API for An Otter Wiki at /-/api/v1, acting as the request's proxy-header user.
-
-Every call runs as whoever the auth headers name, so the wiki's own READ, WRITE and
-UPLOAD checks apply and commits carry that person as author. State-changing calls
-need the X-Scooter-Api header, which a cross-site browser request cannot send.
-"""
+"""JSON API at /-/api/v1, acting as the proxy-header user."""
 
 from __future__ import annotations
 
@@ -20,7 +15,7 @@ class ScooterApi:
     @hookimpl
     def setup(self, app, db, storage):
         bp = make_blueprint(storage)
-        # The wiki enables CSRF globally; the API header check replaces it.
+        # The X-Scooter-Api header check replaces the wiki-wide CSRF.
         csrf = app.extensions.get("csrf")
         if csrf is not None:
             csrf.exempt(bp)
@@ -28,7 +23,7 @@ class ScooterApi:
 
 
 def make_blueprint(storage) -> Blueprint:
-    # Imported here: otterwiki.auth and .helper need the app already built.
+    # These modules need the built app, so import lazily.
     from otterwiki.auth import current_user, get_author, has_permission
     from otterwiki.gitstorage import StorageError, StorageNotFound
     from otterwiki.helper import get_filename, get_pagename
@@ -71,7 +66,7 @@ def make_blueprint(storage) -> Blueprint:
         return get_pagename(filename, full=True)
 
     def latest(filename: str) -> str | None:
-        # A deleted page still has commits, so check the working tree first.
+        # Deleted pages keep commits, so check the tree first.
         if not storage.exists(filename):
             return None
         try:
@@ -216,7 +211,7 @@ def make_blueprint(storage) -> Blueprint:
         try:
             out = storage.repo.git.grep(*args, "--", "*.md")
         except Exception:
-            out = ""  # git grep exits 1 when nothing matches
+            out = ""  # git grep exits 1 on no match
         hits: dict[str, list[str]] = {}
         for line in out.splitlines():
             filename, _, rest = line.partition(":")
@@ -230,5 +225,5 @@ def make_blueprint(storage) -> Blueprint:
     return bp
 
 
-# The entry point names this instance; pluggy registers it.
+# The otterwiki entry point names this instance.
 plugin = ScooterApi()
