@@ -2,16 +2,25 @@
 { lib, ... }:
 let
   clib = import ../lib.nix { inherit lib; };
-  emails = holds: lib.mkOption {
+  users = holds: lib.mkOption {
     type = lib.types.listOf lib.types.str;
     default = [ ];
-    example = [ "alice@example.com" ];
-    description = "Emails, as the proxy sends them, that ${holds}.";
+    example = [ "alice" ];
+    description = "User ids, as Scooter knows them (the user header), that ${holds}.";
   };
 in
 {
   contribs.otterwiki = { config, ... }: {
     options = {
+      server.enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Run the wiki in this cluster and give agents the `wiki_*` tools. `enable` only
+          builds the contrib into the images; this deploys it, and needs `proxy`.
+        '';
+      };
+
       namespace = lib.mkOption {
         type = lib.types.str;
         default = "scooter-otterwiki";
@@ -40,23 +49,23 @@ in
         description = "The wiki's name, shown in its header and page titles.";
       };
 
-      readers = emails "may read the wiki";
-      editors = emails "may read, edit and upload attachments";
-      admins = emails "may change the wiki's settings";
+      readers = users "may read the wiki";
+      editors = users "may read, edit and upload attachments";
+      admins = users "may change the wiki's settings";
 
       headers = {
         user = lib.mkOption {
           type = lib.types.str;
           default = "x-forwarded-user";
-          description = "Header holding the signed-in user's name.";
+          description = ''
+            Header holding the signed-in user's id: the header Scooter reads it from, so
+            people and their agents match the same `readers`, `editors` and `admins`.
+          '';
         };
         email = lib.mkOption {
           type = lib.types.str;
           default = "x-forwarded-email";
-          description = ''
-            Header holding the signed-in user's email. It is also the roles header, so
-            `readers`, `editors` and `admins` match on it.
-          '';
+          description = "Header holding the signed-in user's email, which their commits carry.";
         };
       };
 
@@ -127,6 +136,36 @@ in
 
     config = {
       src = ./.;
+      services.broker = {
+        enable = true;
+        env = lib.mkIf config.server.enable {
+          OTTERWIKI_URL = "http://otterwiki.${config.namespace}.svc.cluster.local:8080";
+          OTTERWIKI_PUBLIC_URL = lib.optionalString (config.host != "") "https://${config.host}";
+          OTTERWIKI_USER_HEADER = config.headers.user;
+          OTTERWIKI_EMAIL_HEADER = config.headers.email;
+        };
+      };
+
+      skills."otterwiki.md" = ./skills/otterwiki.md;
+
+      # A deployment may tighten these, never loosen them.
+      permissions = {
+        capabilities = {
+          read = {
+            description = "Search, list and read wiki pages and their history.";
+            tools = [ "wiki_search" "wiki_list" "wiki_read" "wiki_history" "wiki_changes" ];
+          };
+          write = { description = "Create or replace a wiki page."; tools = [ "wiki_write" ]; };
+          rename = { description = "Move a wiki page to a new path."; tools = [ "wiki_rename" ]; };
+          delete = { description = "Delete a wiki page (it stays in history)."; tools = [ "wiki_delete" ]; };
+        };
+        rules = {
+          read = lib.mkDefault "allow";
+          write = lib.mkDefault "allow";
+          rename = lib.mkDefault "ask";
+          delete = lib.mkDefault "ask";
+        };
+      };
     };
   };
 }

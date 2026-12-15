@@ -1,4 +1,4 @@
-# otterwiki's deployment half: the wiki, its volume, and a policy admitting only the proxy and broker.
+# otterwiki's deployment half: the wiki, its volume and access policy.
 { config, lib, ... }:
 
 let
@@ -19,7 +19,7 @@ let
     AUTH_METHOD = "PROXY_HEADER";
     AUTH_HEADERS_USERNAME = cfg.headers.user;
     AUTH_HEADERS_EMAIL = cfg.headers.email;
-    AUTH_HEADERS_PERMISSIONS = cfg.headers.email;
+    AUTH_HEADERS_PERMISSIONS = cfg.headers.user;
     AUTH_ROLES_READ = roles (cfg.readers ++ writers);
     AUTH_ROLES_WRITE = roles writers;
     AUTH_ROLES_UPLOAD = roles writers;
@@ -37,7 +37,7 @@ let
   });
 in
 {
-  config = lib.mkIf cfg.enable {
+  config = lib.mkIf (cfg.enable && cfg.server.enable) {
     kubernetes.resources = {
       namespaces.${ns}.metadata.name = ns;
 
@@ -51,7 +51,7 @@ in
         };
       };
 
-      # The plugin, with the dist-info its entry point is found by.
+      # The plugin, plus the dist-info pluggy finds it by.
       configMaps.otterwiki-plugin = {
         metadata = { name = "otterwiki-plugin"; namespace = ns; };
         data = lib.mapAttrs (_: p: builtins.readFile (plugin + "/${p}")) pluginFiles;
@@ -72,7 +72,7 @@ in
                 builtins.hashString "sha256" (builtins.toJSON config.kubernetes.resources.configMaps.otterwiki-plugin.data);
             };
             spec = {
-              # The image runs as www-data (82), which must own the volume.
+              # www-data (uid 82) must be able to write the volume.
               securityContext.fsGroup = 82;
               containers.otterwiki = {
                 image = cfg.image;
@@ -117,7 +117,7 @@ in
         };
       };
 
-      # The wiki trusts identity headers, so only the proxy and broker may reach it.
+      # It trusts identity headers: admit only the proxy and broker.
       networkPolicies.otterwiki-ingress = {
         metadata = { name = "otterwiki-ingress"; namespace = ns; };
         spec = {
