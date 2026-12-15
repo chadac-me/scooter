@@ -13,10 +13,10 @@ permissions:
 
 jobs:
   approve:
-    # Only chadac can push to the chadac/scooter fork.
+    # Bot-opened PRs, even chadac's, still need a human review.
     if: >-
       github.event.pull_request.head.repo.full_name == 'chadac/scooter' &&
-      contains(fromJSON('["chadac", "scooter-chadac-me[bot]"]'), github.event.pull_request.user.login)
+      github.event.pull_request.user.login == 'chadac'
     runs-on: ubuntu-latest
     steps:
       - name: Approve
