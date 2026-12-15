@@ -1948,11 +1948,12 @@ export function createManagementApi(deps: ManagementDeps): Router {
   });
 
   // --- Hooks (UI settings page) ---------------------------------------------------
+  const deployedIds = () => new Set((deps.hooks ?? []).map((h) => h.id));
   /** The deployment's hooks with one owner's on/off, and that owner's own. */
   const hookListing = async (owner: string) => {
     const choices = deps.userHookSettings ? await deps.userHookSettings.list(owner) : new Map<string, boolean>();
     const deployed = deps.hooks ?? [];
-    const taken = new Set(deployed.map((h) => h.id));
+    const taken = deployedIds();
     return {
       configurable: deps.userHookSettings !== undefined,
       ownConfigurable: deps.userHookStore !== undefined,
@@ -1979,7 +1980,6 @@ export function createManagementApi(deps: ManagementDeps): Router {
     createdAt: h.createdAt,
     updatedAt: h.updatedAt,
   });
-  const deployedIds = () => new Set((deps.hooks ?? []).map((h) => h.id));
   /** Store validation errors become 400s with its message. */
   const hookWrite = async (fn: () => Promise<JsonResult>): Promise<JsonResult> => {
     try {
