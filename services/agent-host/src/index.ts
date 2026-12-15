@@ -2551,7 +2551,7 @@ export async function main(
       { commandTimeoutMs: config.commandTimeoutMs },
     );
     const hookRunner = hookRunnerFor(conversationId, exec, sandbox, owner);
-    // The owner's own hooks load later, so any of them could be PreToolUse.
+    // Any of the owner's hooks could be PreToolUse.
     const hasPreToolHooks = (config.hooks ?? []).some((h) => h.event === "PreToolUse") || (!!userHookStore && !!owner);
     const floorTag = floorTagOf(config);
     const usingClaude = floorTag === "claude-code";

@@ -1980,7 +1980,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
     updatedAt: h.updatedAt,
   });
   const deployedIds = () => new Set((deps.hooks ?? []).map((h) => h.id));
-  /** The store's validation message is written for the form and the agent. */
+  /** Store validation errors become 400s with its message. */
   const hookWrite = async (fn: () => Promise<JsonResult>): Promise<JsonResult> => {
     try {
       return await fn();
@@ -2016,7 +2016,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
     return gone ? { status: 204, json: null } : { status: 404, json: { error: "not found" } };
   });
 
-  // contrib/selfconfig's half: the agent lists, and an approved proposal writes.
+  // contrib/selfconfig writes approved proposals here.
   const internalOwner = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
   const noOwner = { status: 400, json: { error: "owner is required" } };
 
@@ -2026,7 +2026,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
     return owner ? { json: await hookListing(owner) } : noOwner;
   });
 
-  // `dryRun` validates and answers the hook it would replace, for the proposal card.
+  // `dryRun` validates and returns the hook it would replace.
   r.post("/internal/user-hooks", (ctx) =>
     hookWrite(async () => {
       if (!(await fromService(ctx.req))) return serviceOnly;
