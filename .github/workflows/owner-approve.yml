@@ -1,0 +1,33 @@
+name: owner-approve
+
+# Approves the owner's PRs; others still need a human review.
+# Requires the repo setting letting Actions approve pull requests.
+# pull_request_target is safe here: no PR code is checked out.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  approve:
+    # Only chadac can push to the chadac/scooter fork.
+    if: >-
+      github.event.pull_request.head.repo.full_name == 'chadac/scooter' &&
+      contains(fromJSON('["chadac", "scooter-chadac-me[bot]"]'), github.event.pull_request.user.login)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Approve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          approved=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" --paginate \
+            --jq '[.[] | select(.user.login == "github-actions[bot]" and .state == "APPROVED")] | length')
+          if [ "$approved" -gt 0 ]; then
+            echo "Already approved."
+          else
+            gh pr review "$PR" --repo "$GITHUB_REPOSITORY" --approve --body "Auto-approved: opened by the repo owner."
+          fi
