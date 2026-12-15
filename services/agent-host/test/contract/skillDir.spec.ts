@@ -83,8 +83,8 @@ describe("provider-split prompts", () => {
     }
   });
 
-  it("sdkPrompt says user-facing remarks go in text, not thinking", () => {
-    expect(sdkPrompt()).toContain("never your thinking");
+  it("sdkPrompt asks for user-facing remarks wrapped in <message>", () => {
+    expect(sdkPrompt()).toContain("<message></message>");
   });
 
   it("sdkPrompt carries NO skill bodies — the SDK discovers them itself", () => {
