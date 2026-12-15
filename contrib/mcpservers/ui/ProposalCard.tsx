@@ -34,7 +34,7 @@ export function proposedOf(data: unknown): Proposed | null {
   return { action, name: d.name, summary: d.summary, command, installedCommand, changes };
 }
 
-const TITLES = { add: "Add this MCP server?", change: "Change this MCP server?", remove: "Remove this MCP server?" };
+const TITLES = { add: "Add to your MCP servers?", change: "Change your MCP server?", remove: "Remove your MCP server?" };
 
 /** One value of a diff line, as the Settings form would show it. */
 export function shown(v: unknown): string {
@@ -56,7 +56,7 @@ export default function ProposalCard({ message, data, view, options, blocked, bu
         {p.summary}
       </blockquote>
       <div className="space-y-1">
-        <p className="text-xs text-muted-foreground">{p.action === "remove" ? "Stops running:" : "Will run in each sandbox:"}</p>
+        <p className="text-xs text-muted-foreground">{p.action === "remove" ? "Stops running:" : "Will run in each of your sandboxes:"}</p>
         <pre
           className="overflow-x-auto whitespace-pre-wrap break-all rounded-md border bg-background px-3 py-2 font-mono text-xs"
           data-testid="mcpservers-proposal-command"
@@ -78,8 +78,8 @@ export default function ProposalCard({ message, data, view, options, blocked, bu
         </div>
       )}
       <p className="text-xs text-muted-foreground">
-        Applies to every sandbox of yours. Nothing changes unless you approve; manage servers any time under MCP
-        servers in Settings.
+        Your own servers from Settings → MCP servers, started in every sandbox of yours; not this sandbox's
+        or the deployment's. Nothing changes unless you approve.
       </p>
       <div className={cn("flex gap-2", detail ? "flex-row-reverse justify-start" : "flex-col")}>
         {options.map((o) => (

@@ -10,8 +10,10 @@ is running.
   search of the official MCP registry. Entries needing an API key stay greyed out
   until secrets land.
 - **Proposing a change.** In the user's private conversation you have
-  `mcp_servers_list`, `mcp_server_propose` (adds a server, or replaces the one with
-  that name) and `mcp_server_remove`. You never change the list yourself: each call
+  `user_mcp_servers_list`, `user_mcp_server_propose` (adds a server, or replaces the
+  one with that name) and `user_mcp_server_remove`. They manage only the user's own
+  servers from Settings, never your environment's `mcpServers` or the deployment's
+  MCP servers. You never change the list yourself: each call
   puts a card in the user's Approvals, and only their Approve applies it. Give a
   `summary` of one or two plain sentences on what the server does and why you propose
   it; the card shows it above the exact command that will run. Propose only packages

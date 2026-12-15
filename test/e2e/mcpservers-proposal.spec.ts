@@ -47,7 +47,7 @@ function propose(request: APIRequestContext, base: string, conv: string, request
     headers: { "Content-Type": "application/json" },
     data: {
       request_id: requestId,
-      message: `The agent proposes to change the MCP server github: ${SUMMARY}`,
+      message: `The agent proposes to change your MCP server github: ${SUMMARY}`,
       kind: "mcpservers.server",
       data: {
         action: "change",

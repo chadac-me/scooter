@@ -26,7 +26,7 @@ VIEWS = {
     "alice-shared": {"owner": "alice", "visibility": "shared", "authors": []},
 }
 
-TOOLS = ("mcp_servers_list", "mcp_server_propose", "mcp_server_remove")
+TOOLS = ("user_mcp_servers_list", "user_mcp_server_propose", "user_mcp_server_remove")
 WHY = "Reads files in the workspace. You asked for file search."
 
 
@@ -105,7 +105,7 @@ def ctx(conversation: str) -> ToolContext:
 
 
 async def propose(conv="alice-private", name="fs", source="npm", package="@x/fs", args=(), summary=WHY):
-    return await mcp_tools.mcp_server_propose(
+    return await mcp_tools.user_mcp_server_propose(
         name=name, source=source, package=package, args=list(args), summary=summary, ctx=ctx(conv)
     )
 
@@ -121,7 +121,7 @@ async def test_tools_are_listed_only_in_the_owners_untainted_private_conversatio
 
 async def test_tools_are_hidden_when_the_contrib_is_off():
     mcp_tools.configure(None, None)
-    assert not await gate_for("mcp_server_propose")(ctx("alice-private"))
+    assert not await gate_for("user_mcp_server_propose")(ctx("alice-private"))
 
 
 async def test_an_add_raises_a_card_and_writes_nothing_until_approved(app, store, cards):
@@ -158,7 +158,7 @@ async def test_a_change_shows_its_diff_and_keeps_enabled(app, store, cards):
 
 async def test_a_removal_deletes_only_once_approved(app, store, cards):
     await store.create("alice", name="fs", kind="pypi", spec="mcp-fs@1.0")
-    got = await mcp_tools.mcp_server_remove(name="fs", summary="Unused since last week.", ctx=ctx("alice-private"))
+    got = await mcp_tools.user_mcp_server_remove(name="fs", summary="Unused since last week.", ctx=ctx("alice-private"))
     assert not got.is_error, got.text
     [c] = cards.raised
     assert c["data"]["action"] == "remove"
@@ -216,8 +216,8 @@ async def test_a_malformed_proposal_is_refused(store, cards, proposals, kwargs, 
 async def test_an_unchanged_proposal_and_a_missing_removal_are_refused(store, cards, proposals):
     await store.create("alice", name="fs", kind="npm", spec="@x/fs")
     assert "already installed" in (await propose()).text
-    got = await mcp_tools.mcp_server_remove(name="nope", summary=WHY, ctx=ctx("alice-private"))
-    assert got.is_error and "no MCP server named" in got.text
+    got = await mcp_tools.user_mcp_server_remove(name="nope", summary=WHY, ctx=ctx("alice-private"))
+    assert got.is_error and "no MCP server of their own named" in got.text
     assert cards.raised == []
 
 
@@ -226,7 +226,7 @@ async def test_list_shows_servers_state_and_pending(store, proposals):
     await store.create("alice", name="off", kind="nixpkgs", spec="mcp-off", enabled=False)
     await store.save_status("alice-private", {"servers": [{"name": "fs", "state": "active"}], "error": None})
     await propose(name="new")
-    got = json.loads((await mcp_tools.mcp_servers_list(ctx=ctx("alice-private"))).text)
+    got = json.loads((await mcp_tools.user_mcp_servers_list(ctx=ctx("alice-private"))).text)
     assert [(s["name"], s["state"], s["description"]) for s in got["servers"]] == [
         ("fs", "active", WHY), ("off", "disabled", None),
     ]

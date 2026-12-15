@@ -67,7 +67,7 @@ def card(req: ApprovalRequest[Proposed]) -> Card:
         ),
         "changes": _changes(p),
     }
-    return Card(message=f"The agent proposes to {data['action']} the MCP server {p.name}: {p.summary}", data=data)
+    return Card(message=f"The agent proposes to {data['action']} your MCP server {p.name}: {p.summary}", data=data)
 
 
 class Stale(Exception):
@@ -87,7 +87,7 @@ def server_approvals(store: McpServerStore) -> Approvals[Proposed]:
         if p.action == REMOVE:
             assert current is not None
             await store.delete(req.owner, current.id)
-            return Decision(f"The user approved removing the MCP server {p.name}; sandboxes stop it on their next sync.")
+            return Decision(f"The user approved removing their MCP server {p.name}; sandboxes stop it on their next sync.")
         fields = {"kind": p.kind, "spec": p.spec, "args": tuple(p.args), "description": p.summary}
         if current is None:
             srv = await store.create(req.owner, name=p.name, **fields)
@@ -95,7 +95,7 @@ def server_approvals(store: McpServerStore) -> Approvals[Proposed]:
             srv = await store.update(req.owner, current.id, **fields)
         assert srv is not None
         return Decision(
-            f"The user approved the MCP server {p.name} ({p.command()}). Run `scooter-mcp-servers sync` to start it "
+            f"The user approved their MCP server {p.name} ({p.command()}). Run `scooter-mcp-servers sync` to start it "
             f"now; its tools reach you as mcp__sandbox-{p.name}__<tool> from the next message.",
             body={"server": srv.payload()},
         )
@@ -104,7 +104,7 @@ def server_approvals(store: McpServerStore) -> Approvals[Proposed]:
     async def deny(req: ApprovalRequest[Proposed], who: Approver) -> Decision:
         p = req.payload
         return Decision(
-            f"The user denied your proposal to {_verb(p)} the MCP server {p.name}. "
+            f"The user denied your proposal to {_verb(p)} their MCP server {p.name}. "
             f"Don't propose it again unless they ask; they manage servers at {SETTINGS}."
         )
 

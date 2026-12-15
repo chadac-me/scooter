@@ -38,13 +38,13 @@ async def _is_private(ctx: ToolContext) -> bool:
     return await _acting(ctx) is not None
 
 
-_OUTSIDE = "MCP servers are managed only in the owner's private conversation"
+_OUTSIDE = "a user's own MCP servers are managed only in the owner's private conversation"
 
 
 @gate(_is_private)
 @mcp.tool
-async def mcp_servers_list(ctx: ToolContext = ToolContextDep) -> ToolResult:
-    """The user's MCP servers from Settings, with each one's last state in this sandbox and any pending proposals."""
+async def user_mcp_servers_list(ctx: ToolContext = ToolContextDep) -> ToolResult:
+    """The user's own MCP servers (Settings → MCP servers; not sandbox or deployment ones), with each one's last state in this sandbox and any pending proposals."""
     user = await _acting(ctx)
     if user is None or _store is None or _proposals is None:
         return ToolResult.error(_OUTSIDE)
@@ -69,10 +69,10 @@ async def mcp_servers_list(ctx: ToolContext = ToolContextDep) -> ToolResult:
 
 @gate(_is_private)
 @mcp.tool
-async def mcp_server_propose(
+async def user_mcp_server_propose(
     name: str, source: str, package: str, args: list[str], summary: str, ctx: ToolContext = ToolContextDep,
 ) -> ToolResult:
-    """Ask the user to add an MCP server, or replace the one with this name.
+    """Ask the user to add to their own MCP servers, or replace theirs with this name.
 
     `source` is npm (run with `npx -y`), pypi (`uv tool run`) or nixpkgs (`nix run`);
     `package` is the package spec or attribute, optionally pinned (`@scope/pkg@1.2.0`,
@@ -80,6 +80,8 @@ async def mcp_server_propose(
     why you propose it; the user reads it on the card above the command that will run.
     Nothing changes until the user approves it in Approvals. Do not wait on it: carry
     on, and tell the user it is waiting there.
+    These are the user's personal servers, started in every sandbox of theirs; this
+    does not touch this sandbox's `mcpServers` or the deployment's MCP servers.
     """
     user = await _acting(ctx)
     if user is None or _store is None or _proposals is None:
@@ -92,7 +94,7 @@ async def mcp_server_propose(
         return _refused(str(e))
     current = await _store.named(user, name)
     if current is None and len(await _store.list(user)) >= MAX_SERVERS:
-        return _refused(f"the user already has {MAX_SERVERS} MCP servers")
+        return _refused(f"the user already has {MAX_SERVERS} of their own MCP servers")
     if current is not None and snapshot(current) == {"kind": source, "spec": package, "args": list(args)}:
         return _refused(f"{name} is already installed exactly like this")
     return await _propose(ctx, user, Proposed(SET, name, why, source, package, list(args), snapshot(current)))
@@ -100,8 +102,8 @@ async def mcp_server_propose(
 
 @gate(_is_private)
 @mcp.tool
-async def mcp_server_remove(name: str, summary: str, ctx: ToolContext = ToolContextDep) -> ToolResult:
-    """Ask the user to remove one of their MCP servers; `summary` says why, in a sentence or two.
+async def user_mcp_server_remove(name: str, summary: str, ctx: ToolContext = ToolContextDep) -> ToolResult:
+    """Ask the user to remove one of their own MCP servers; `summary` says why, in a sentence or two.
 
     Nothing changes until the user approves it in Approvals.
     """
@@ -114,7 +116,7 @@ async def mcp_server_remove(name: str, summary: str, ctx: ToolContext = ToolCont
         return _refused(str(e))
     current = await _store.named(user, name.strip())
     if current is None:
-        return _refused(f"the user has no MCP server named {name!r}")
+        return _refused(f"the user has no MCP server of their own named {name!r}")
     return await _propose(ctx, user, Proposed(REMOVE, current.name, why, installed=snapshot(current)))
 
 
@@ -139,7 +141,7 @@ async def _propose(ctx: ToolContext, user: str, p: Proposed) -> ToolResult:
     verb = "removing" if p.action == REMOVE else "changing" if p.installed else "adding"
     return ToolResult.ok(json.dumps({
         **Approvals.pending_result(req),
-        "proposal": f"{verb} the MCP server {p.name}; it waits in the user's Approvals and applies once they approve.",
+        "proposal": f"{verb} the user's MCP server {p.name}; it waits in the user's Approvals and applies once they approve.",
     }))
 
 
