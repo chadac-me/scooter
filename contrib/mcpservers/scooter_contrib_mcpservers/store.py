@@ -91,9 +91,6 @@ class Server:
             "created_at": self.created_at, "updated_at": self.updated_at,
         }
 
-    def command(self) -> list[str]:
-        return command(self.kind, self.spec, self.args)
-
     def sandbox_payload(self) -> dict:
         return {"name": self.name, "kind": self.kind, "spec": self.spec, "args": list(self.args)}
 
