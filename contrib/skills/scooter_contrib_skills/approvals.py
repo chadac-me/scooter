@@ -14,7 +14,7 @@ from scooter_broker_lib.approvals import ApprovalRequest, Approvals, Approver, C
 from .store import SkillSourceStore, Source
 
 KIND = "skills.source"
-SETTINGS = "Settings → Skill sources"
+SETTINGS = "Settings → Skills → Skill sources"
 
 PUT, REMOVE = "put", "remove"
 

@@ -88,7 +88,7 @@ export default function SourceCard({ message, data, view, options, blocked, busy
       </dl>
       <p className="text-xs text-muted-foreground">
         Its skills are third-party instructions your agent will follow, in your conversations only. Manage your sources
-        any time under Skill sources in Settings.
+        any time in the Skill sources section of Settings, Skills.
       </p>
       <div className={cn("flex gap-2", detail ? "flex-row-reverse justify-start" : "flex-col")}>
         {options.map((o) => (

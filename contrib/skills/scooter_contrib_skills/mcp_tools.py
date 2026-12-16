@@ -48,7 +48,7 @@ _OUTSIDE = "personal skill sources can be changed only from the owner's private,
 @gate(_is_private)
 @mcp.tool
 async def user_skill_sources_list(ctx: ToolContext = ToolContextDep) -> ToolResult:
-    """The user's personal skill sources (Settings → Skill sources), installed into every sandbox of theirs only, plus changes awaiting approval."""
+    """The user's personal skill sources (Settings → Skills → Skill sources), installed into every sandbox of theirs only, plus changes awaiting approval."""
     user = await _acting(ctx)
     if user is None or _store is None or _changes is None:
         return ToolResult.error(_OUTSIDE)

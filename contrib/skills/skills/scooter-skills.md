@@ -16,7 +16,7 @@ No rebuild is needed: the skill is offered from your **next message**.
 ## Proposing a personal skill source
 
 In the owner's private, untainted conversation you can ask to add a source to
-the user's own Settings → Skill sources. It is theirs alone: its skills follow them
+the user's own Settings → Skills → Skill sources. It is theirs alone: its skills follow them
 into every sandbox of theirs, and nobody else gets them:
 
 - `user_skill_sources_list` shows their personal sources and any change awaiting approval.
