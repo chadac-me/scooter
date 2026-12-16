@@ -1950,7 +1950,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
   // --- Personal skills for the broker's selfconfig contrib ------------------------
   // Service-only: the broker writes once the owner approved.
   const ownerParam = (ctx: { query: URLSearchParams }) => (ctx.query.get("owner") ?? "").trim();
-  const noOwner = { status: 400, json: { error: "owner required" } };
+  const noOwner = { status: 400, json: { error: "owner is required" } };
 
   r.get("/internal/user-skills", async (ctx) => {
     if (!(await fromService(ctx.req))) return serviceOnly;
@@ -2057,7 +2057,6 @@ export function createManagementApi(deps: ManagementDeps): Router {
 
   // contrib/selfconfig writes approved proposals here.
   const internalOwner = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
-  const noOwner = { status: 400, json: { error: "owner is required" } };
 
   r.get("/internal/user-hooks", async (ctx) => {
     if (!(await fromService(ctx.req))) return serviceOnly;
