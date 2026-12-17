@@ -555,6 +555,8 @@ interface Entry {
   lastWeb?: WebActivity;
   /** Suspend the sandbox when this run ends (in memory). */
   stopAfterRun?: boolean;
+  /** Run stopped but its Sandbox never suspended, so sweepIdle still owes the suspend (in memory). */
+  sandboxLeft?: boolean;
   /** The live bridge runs an older model (in memory). */
   modelStale?: boolean;
   /** No recorded Sandbox, so a fresh one is no reset. */
@@ -976,6 +978,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       bridges.add(entry.bridge);
       // Detach first so no prompt reaches the dying bridge.
       entry.bridge = undefined;
+      // The pod stays up (it may be the new owner's), so leave the suspend to an owner's sweep.
+      if (entry.status === "running") entry.sandboxLeft = true;
       entry.status = "suspended";
     }
     if (bridges.size === 0) return;
@@ -1573,6 +1577,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         if (fresh) noteReset();
         if (updatePending) noteUpdate();
         entry.status = "running";
+        entry.sandboxLeft = false;
         // Republish sandbox_ref, and this pod as creator_pod since the run now lives here;
         // idempotent, fire-and-forget.
         void conversationRegistry.register(id, {
@@ -1932,6 +1937,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (!entry.parentId) await provisioner.suspend(entry.sandbox);
       entry.bridge = undefined;
       entry.status = "suspended";
+      entry.sandboxLeft = false;
       // Publish phase to the row; owner-fenced, fire-and-forget.
       if (ownershipGuard.canWrite(id)) void conversationRegistry.setPhase(id, "Suspended");
     },
@@ -2311,8 +2317,9 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         }
         return false;
       };
+      const sweepable = (e: Entry): boolean => e.status === "running" || !!e.sandboxLeft;
       for (const entry of entries.values()) {
-        if (entry.status !== "running") continue;
+        if (!sweepable(entry)) continue;
         // Positive owner only: the job probe resumes a missing pod, so probing a conversation deleted
         // elsewhere (canWrite fails open once its row is gone) recreates its sandbox as a zombie.
         if (!(ownershipGuard.owns?.(entry.id) ?? ownershipGuard.canWrite(entry.id))) continue;
@@ -2345,7 +2352,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           if (jobRunning) continue;
         }
         // Activity during the awaits above means it is not idle.
-        if (entry.status !== "running" || entry.lastActivityAt !== seenActivity || busy(entry)) continue;
+        if (!sweepable(entry) || entry.lastActivityAt !== seenActivity || busy(entry)) continue;
         try {
           await this.suspend(entry.id);
           suspended.push(entry.id);
