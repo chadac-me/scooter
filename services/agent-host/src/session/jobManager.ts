@@ -177,10 +177,12 @@ export function createJobManager(deps: JobManagerDeps): JobManager {
       // "unknown".
       const probe =
         `if [ ! -d ${d} ]; then echo __MISSING__; exit 0; fi; ` +
-        `echo __STATUS__; [ -f ${d}/status ] && cat ${d}/status; echo; ` +
         // `status` is written by the job's own shell on exit, so a process killed before that
         // leaves no status file and needs a liveness probe.
-        `echo __ALIVE__; if [ -f ${d}/pid ] && [ -d /proc/$(cat ${d}/pid) ]; then echo y; else echo n; fi; ` +
+        // Probed before status, so a job exiting mid-probe reads exited.
+        `if [ -f ${d}/pid ] && [ -d /proc/$(cat ${d}/pid) ]; then a=y; else a=n; fi; ` +
+        `echo __STATUS__; [ -f ${d}/status ] && cat ${d}/status; echo; ` +
+        `echo __ALIVE__; echo $a; ` +
         `echo __SIZE__; wc -c < ${d}/log 2>/dev/null || echo 0; ` +
         // A died job wrote no oom1, so compare against the live count.
         `echo __OOM__; ${oomKillsFn(cgroupRoot)}; ${oomLimitFn(cgroupRoot)}; echo "$(cat ${d}/oom0 2>/dev/null)"; ` +
