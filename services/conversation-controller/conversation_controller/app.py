@@ -8,7 +8,8 @@ import threading
 
 import time
 
-from . import metrics
+from . import api, apistore, metrics
+from .approvals import Approvals, parse_contribs
 from .config import Config
 from .k8s import ControllerK8s
 from .leader import LeaderElector
@@ -23,6 +24,24 @@ _C = {"component": "app"}
 _REAP_INTERVAL_S = 60.0
 
 
+def _approvals(cfg: Config) -> Approvals | None:
+    """The Needs attention API; None without a broker or database."""
+    dsn = conversation_rows.dsn_from_env()
+    if not cfg.broker_url or not dsn:
+        return None
+    identities = apistore.identities_dsn_from_env()
+    store = apistore.ApiStore(apistore.Connection(dsn), apistore.Connection(identities) if identities else None)
+    broker = api.HttpBroker(cfg.broker_url, cfg.broker_token_path)
+    return Approvals(parse_contribs(cfg.approval_contribs_json), broker, store, lambda: int(time.time() * 1000))
+
+
+def run_dev(cfg: Config, stop: threading.Event) -> None:
+    """Serve the API with no cluster: no lease, reconcile or caller review."""
+    logger.warning("CONTROLLER_DEV_MODE: API only, every caller admitted", extra=_C)
+    api.serve(cfg.api_port, api.AdmitAll(), _approvals(cfg), stop)
+    stop.wait()
+
+
 def run(cfg: Config, stop: threading.Event) -> None:
     k8s = ControllerK8s(cfg.namespace)
     rows = conversation_rows.from_env()
@@ -32,6 +51,9 @@ def run(cfg: Config, stop: threading.Event) -> None:
     autoscale_state = AutoscaleState()
     # /metrics on every replica so a scrape target is always up.
     metrics.serve(cfg.metrics_port, stop)
+    if cfg.api_port:
+        auth = api.CallerAuth(api.k8s_review(cfg.caller_token_audience), set(cfg.api_callers))
+        api.serve(cfg.api_port, auth, _approvals(cfg), stop)
     was_leader = False
     last_orphan_reap = float("-inf")
     last_overlay_reap = float("-inf")
@@ -96,7 +118,7 @@ def main() -> None:
         "controller starting",
         extra={**_C, "namespace": cfg.namespace, "pod_cap": cfg.pod_cap, "identity": cfg.identity},
     )
-    run(cfg, stop)
+    (run_dev if cfg.dev_mode else run)(cfg, stop)
     logger.info("controller stopped", extra=_C)
 
 

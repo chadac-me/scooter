@@ -4,6 +4,7 @@
  */
 
 import { test, expect } from "./fixtures.js";
+import { fastOnly } from "./target.js";
 
 test.beforeEach(() => test.setTimeout(180_000));
 
@@ -136,4 +137,13 @@ test("Needs attention answers others' requests and keeps private ones closed", a
   await expect(needs.getByTestId("approval-row")).toHaveCount(1);
   expect(answered).toEqual([{ url: expect.stringMatching(/\/approval-inbox\/permissions\/r-aws$/), body: { optionId: "deny" } }]);
   await expect(page.getByTestId("nav-attention").getByTestId("nav-badge")).toHaveText("1");
+});
+
+fastOnly("the fake stack signs in with identity headers")("the approval inbox", () => {
+  test("is served by the conversation-controller through the router", async ({ request, baseURL }) => {
+    const res = await request.get(`${baseURL!.replace(/\/$/, "")}/approval-inbox`, { headers: { "x-auth-user": "e2e-inbox" } });
+    expect(res.status()).toBe(200);
+    // No broker in the fake stack, so nothing is pending.
+    expect(await res.json()).toEqual({ requests: [], unavailable: [] });
+  });
 });
