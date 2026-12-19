@@ -1,8 +1,8 @@
 {
-  description = "Nix-powered agent sandbox platform layered over the Kubernetes agent-sandbox controller";
+  description = "Nix-powered agent workspace platform layered over the Kubernetes agent-sandbox controller";
 
   inputs = {
-    # The single nixpkgs both the platform and sandbox build from.
+    # The single nixpkgs both the platform and workspace build from.
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-parts.url = "github:hercules-ci/flake-parts";
     nix2container = {
@@ -44,7 +44,7 @@
       evalPlatformWith = { system, buildSystem ? "x86_64-linux", modules }: kubenix.evalModules.${system} {
         module = { kubenix, ... }: {
           imports = [ platformModule { scooter.config.buildSystem = buildSystem; } ] ++ modules;
-          kubenix.project = "agent-sandbox";
+          kubenix.project = "scooter";
           kubernetes.version = "1.31";
         };
       };
@@ -99,7 +99,7 @@
           lib = nixpkgs.lib;
           inherit version agentSandboxVersion k3sImage;
           # Opted-out renders keep plain runc.
-          crunDrv = if render.config.scooter.sandboxRuntimeClass == "crun" then crunDrvFor system else "";
+          crunDrv = if render.config.scooter.workspace.runtimeClass == "crun" then crunDrvFor system else "";
           flake = self;
           manifests = { ${provider} = render.config.kubernetes.resultYAML; };
           fixedProvider = provider;
@@ -152,16 +152,16 @@
             (lib.mapAttrsToList (name: path: { inherit name path; })
               contribsWithExamples.all);
 
-          # The sandbox image, with the shipped build's inputs unless overridden.
+          # The workspace image, with the shipped build's inputs unless overridden.
           # Stub sets follow the contribs, so each test gets matching pkgs.
-          sandboxPkgsFor = deploymentModules: import build.config.buildPkgs.path {
+          workspacePkgsFor = deploymentModules: import build.config.buildPkgs.path {
             inherit system;
             overlays = [ (build.config.stubOverlayFor deploymentModules) ];
           };
-          mkSandboxOs = args: import ./pkgs/sandbox-os/image.nix ({
+          mkSandboxOs = args: import ./pkgs/workspace-os/image.nix ({
             inherit lib;
             inherit (build.config) n2c nixStubs deploymentModules;
-            pkgs = if args ? deploymentModules then sandboxPkgsFor args.deploymentModules else build.config.sandboxPkgs;
+            pkgs = if args ? deploymentModules then workspacePkgsFor args.deploymentModules else build.config.workspacePkgs;
           } // args);
 
           # What the test renders ship
@@ -179,8 +179,8 @@
           });
           # `nix build .#platform-manifests-k3d`
           platformK3d = mkTestPlatform (lib.recursiveUpdate (mkTestPlatformConfig k3dRegistry) {
-            # The warm overlay pool, so e2e-full runs every sandbox through /reserve.
-            # One warm volume at a time, since each warm Job is a full sandbox boot.
+            # The warm overlay pool, so e2e-full runs every workspace through /reserve.
+            # One warm volume at a time, since each warm Job is a full workspace boot.
             warmStore = {
               enable = true;
               minWarm = 1;
@@ -234,7 +234,7 @@
             buildable = lib.foldl' (acc: r: acc // buildableImages r.config.scooter.images) { } (lib.attrValues localRenders);
           };
 
-          # Tier-1-style config-correctness tests for the dev-environment sandbox
+          # Tier-1-style config-correctness tests for the dev-environment workspace
           devEnvTests =
             if pkgs.stdenv.isLinux
             then import ./nixos-tests {
@@ -244,15 +244,15 @@
               agentHost = p.scooter-agent-host;
               broker = p.scooter-broker;
               # Default config plus runtime class, with the mkConversation fallback.
-              confinementPlatform = evalPlatform { module = { imports = [ ./modules/conversation.nix ]; scooter.sandboxRuntimeClass = "crun"; }; };
+              confinementPlatform = evalPlatform { module = { imports = [ ./modules/conversation.nix ]; scooter.workspace.runtimeClass = "crun"; }; };
             }
             else { };
 
-          # The contrib sandbox surface, without building an image
+          # The contrib workspace surface, without building an image
           contribSandbox =
             let
               # What this repo ships first; a fixture layers on top.
-              derive = extraModules: import ./contrib/sandbox-modules.nix {
+              derive = extraModules: import ./contrib/workspace-modules.nix {
                 inherit lib;
                 extraModules = build.config.deploymentModules ++ extraModules;
               };
@@ -264,7 +264,7 @@
               sandboxWithEcho = mkSandboxOs { extraModuleFiles = echoOnly; };
               # The vendored source tree, reached through the config.
               tree = lib.head (lib.filter
-                (d: lib.hasSuffix "-sandbox-os-src" (toString d))
+                (d: lib.hasSuffix "-workspace-os-src" (toString d))
                 sandboxWithEcho.nixos.config.system.extraDependencies);
 
               # The image as it ships.
@@ -276,13 +276,13 @@
               reconvergeImage = img:
                 let
                   tree = lib.head (lib.filter
-                    (d: lib.hasSuffix "-sandbox-os-src" (toString d))
+                    (d: lib.hasSuffix "-workspace-os-src" (toString d))
                     img.nixos.config.system.extraDependencies);
                   layers = map (f: "${tree}/${f}")
                     img.nixos.config.programs.scooterModule.extraReconvergeModuleFiles;
-                in (import "${tree}/modules/sandbox-os/runtime-converge/base-config.nix" {
-                  nixpkgs = builtins.path { path = build.config.sandboxPkgs.path; name = "source"; };
-                  modulesPath = "${tree}/modules/sandbox-os";
+                in (import "${tree}/modules/workspace-os/runtime-converge/base-config.nix" {
+                  nixpkgs = builtins.path { path = build.config.workspacePkgs.path; name = "source"; };
+                  modulesPath = "${tree}/modules/workspace-os";
                   inherit system;
                   extraModules = layers
                     ++ [{ programs.scooterModule.extraReconvergeModules = layers; }];
@@ -302,7 +302,7 @@
               skillCfg = withEchoSkills.nixos.config;
               skillSrc = skillCfg.scooter.skillDirs.echo-skill;
               skillTree = lib.head (lib.filter
-                (d: lib.hasSuffix "-sandbox-os-src" (toString d))
+                (d: lib.hasSuffix "-workspace-os-src" (toString d))
                 skillCfg.system.extraDependencies);
               notebookCfg = shipped.nixos.config.webServices.notebook;
               marimoStart = notebookCfg.command;
@@ -328,21 +328,21 @@
 
               # A stub set ships only while its contrib is enabled.
               isStub = p: p ? real;
-              withoutGcp = sandboxPkgsFor (build.config.deploymentModules
+              withoutGcp = workspacePkgsFor (build.config.deploymentModules
                 ++ [{ contribs.gcp.enable = lib.mkForce false; }]);
             in
-            assert isStub build.config.sandboxPkgs.google-cloud-sdk;
+            assert isStub build.config.workspacePkgs.google-cloud-sdk;
             assert !isStub withoutGcp.google-cloud-sdk;
             # A set another contrib still uses stays.
             assert isStub withoutGcp.awscli2;
-            assert builtins.elem "contrib-ext/ext-demo/sandbox.nix"
+            assert builtins.elem "contrib-ext/ext-demo/workspace.nix"
               extCfg.programs.scooterModule.extraReconvergeModuleFiles;
             assert sandboxWithEcho.nixos.config.environment.etc ? "scooter/contrib-echo";
-            assert echoOnly == [ "contrib/echo/sandbox.nix" ];
+            assert echoOnly == [ "contrib/echo/workspace.nix" ];
             assert shipped.nixos.config.programs.scooterModule.extraReconvergeModuleFiles
-              == [ "pkgs/sandbox-os/container.nix" ] ++ (derive [ ]).treeRelative ++ [ "skill-dirs/module.nix" ];
+              == [ "pkgs/workspace-os/container.nix" ] ++ (derive [ ]).treeRelative ++ [ "skill-dirs/module.nix" ];
             # marimo ships as a contrib: its service, and marimo-pair's directory for the agent's shell.
-            assert builtins.elem "contrib/marimo/sandbox.nix" (derive [ ]).treeRelative;
+            assert builtins.elem "contrib/marimo/workspace.nix" (derive [ ]).treeRelative;
             assert notebookCfg.enable;
             # marimo shares the agent's HOME, so its ~/.config is on the workspace PVC.
             assert shipped.nixos.config.systemd.services.webservice-notebook.environment.HOME == "/workspace";
@@ -355,15 +355,15 @@
             # The Notebook is marimo itself, listed; the chat is in its sidebar, not a page around it.
             assert notebookCfg.displayName == "Notebook" && notebookCfg.visibleInMenu && !notebookCfg.stripBasePath;
             assert !(shipped.nixos.config.webServices ? marimo) || !shipped.nixos.config.webServices.marimo.enable;
-            # commits switches on the git-identity poller in the sandbox.
-            assert builtins.elem "contrib/commits/sandbox.nix" (derive [ ]).treeRelative;
+            # commits switches on the git-identity poller in the workspace.
+            assert builtins.elem "contrib/commits/workspace.nix" (derive [ ]).treeRelative;
             assert shipped.nixos.config.programs.scooterGitIdentity.enable;
             # skills ships the scooter-skills CLI its skill provider runs.
-            assert builtins.elem "contrib/skills/sandbox.nix" (derive [ ]).treeRelative;
+            assert builtins.elem "contrib/skills/workspace.nix" (derive [ ]).treeRelative;
             assert lib.any (p: (p.name or "") == "scooter-skills")
               shipped.nixos.config.environment.systemPackages;
             # mcpservers ships its sync service and the units it starts.
-            assert builtins.elem "contrib/mcpservers/sandbox.nix" (derive [ ]).treeRelative;
+            assert builtins.elem "contrib/mcpservers/workspace.nix" (derive [ ]).treeRelative;
             assert shipped.nixos.config.systemd.services ? "scooter-mcp-servers-sync";
             assert shipped.nixos.config.systemd.services ? "mcp-user@";
             assert shipped.nixos.config.systemd.services ? "scooter-aws-config";
@@ -399,9 +399,9 @@
               shippedTree=$(dirname "$(dirname "$(${pkgs.jq}/bin/jq -r 'map(select(endswith("/skill-dirs/module.nix")))[0]' ${shippedListFile})")")
               test -f "$shippedTree/skill-dirs/marimo-pair/scripts/execute-code.sh"
               # Both halves are in the baked list.
-              ${pkgs.jq}/bin/jq -e 'map(endswith("/contrib/aws/sandbox.nix")) | any' ${listFile} >/dev/null
-              ${pkgs.jq}/bin/jq -e 'map(endswith("/contrib/echo/sandbox.nix")) | any' ${listFile} >/dev/null
-              # aws's sandbox half embeds the CLI source from its own tree.
+              ${pkgs.jq}/bin/jq -e 'map(endswith("/contrib/aws/workspace.nix")) | any' ${listFile} >/dev/null
+              ${pkgs.jq}/bin/jq -e 'map(endswith("/contrib/echo/workspace.nix")) | any' ${listFile} >/dev/null
+              # aws's workspace half embeds the CLI source from its own tree.
               test -f ${tree}/contrib/aws/scooter_contrib_aws/cli.py
 
               # A skill directory is installed whole, and baked into the tree with the
@@ -440,13 +440,13 @@
             dev-env-contrib-sandbox = contribSandbox;
             dev-env-marimo-agent-panel = import ./contrib/marimo/tests/check.nix {
               inherit lib;
-              pkgs = build.config.sandboxPkgs;
+              pkgs = build.config.workspacePkgs;
             };
           };
 
-          # Outputs needing the Linux-only sandbox image or claude-code.
+          # Outputs needing the Linux-only workspace image or claude-code.
           linuxOnlyPackages = [
-            "default" "sandbox-os-image" "example-manifests" "ghcr-image-refs"
+            "default" "workspace-os-image" "sandbox-os-image" "example-manifests" "ghcr-image-refs"
             "k3d-ci-deps" "k3d-image-refs" "platform-manifests-ghcr"
             "platform-manifests-k3d" "platform-manifests-k3d-backfill"
             "agent-host-image-claude" "remote-agent" "remote-agent-image"
@@ -461,8 +461,8 @@
           legacyPackages.mkScooterTask = build.config.mkScooterTask;
 
           packages = lib.removeAttrs {
-            # The NixOS systemd-PID-1 sandbox image.
-            default = builtImages.agent-sandbox-os.package;
+            # The NixOS systemd-PID-1 workspace image.
+            default = builtImages.agent-workspace-os.package;
 
             # `nix build .#options-doc` -> the scooter.* option reference as JSON
             options-doc =
@@ -537,7 +537,7 @@
             contrib-snowflake = contribs.packages.snowflake.broker;
             contrib-spinnaker = contribs.packages.spinnaker.broker;
             # files' broker half is the annotation store; its build carries the whole
-            # suite, the sandbox viewer's stdlib tests included, as check inputs.
+            # suite, the workspace viewer's stdlib tests included, as check inputs.
             contrib-commits = contribs.packages.commits.broker;
             contrib-files = contribs.packages.files.broker;
             contrib-handoff = contribs.packages.handoff.broker;
@@ -566,13 +566,15 @@
             warm-store-controller = p.scooter-warm-store-controller;
             agent = p.scooter-agent; # the ACP agent (goose)
 
-            # nix build .#sandbox-os-image -> the NixOS systemd-PID-1 dev sandbox image.
-            sandbox-os-image = builtImages.agent-sandbox-os.package;
+            # nix build .#workspace-os-image -> the NixOS systemd-PID-1 workspace image.
+            workspace-os-image = builtImages.agent-workspace-os.package;
+            # TODO(remove next release): the old name of workspace-os-image.
+            sandbox-os-image = builtImages.agent-workspace-os.package;
 
             # The broker tools (agent-broker)
             broker-tools = p.scooter-broker-tools;
 
-            # nix build .#forge-shim  ->  the sandbox's local forge proxy shim (runs go test)
+            # nix build .#forge-shim  ->  the workspace's local forge proxy shim (runs go test)
             forge-shim = p.scooter-forge-shim;
             # nix build .#scooter-review -> contrib/web-review's proxy, shell and CLI (runs go test)
             scooter-review = p.scooter-review;
@@ -635,7 +637,7 @@
               }).config.scooter.images.agent-host.package;
 
             # nix build .#ui-image -> UI (nginx + static build) OCI
-            ui-image = builtImages.agent-sandbox-ui.package;
+            ui-image = builtImages.agent-ui.package;
 
             # nix build .#contrib-ui-manifest -> the contribs' UI metadata as one manifest.
             contrib-ui-manifest = contribs.uiManifest;
@@ -676,7 +678,10 @@
             local-manifests-ollama = localManifests.ollama;
 
             # nix build .#ghcr-image-refs -> JSON { <camelName> = "ghcr.io/…:<tag>" }
-            ghcr-image-refs = pkgs.writeText "ghcr-image-refs.json" (builtins.toJSON ghcrRefs);
+            ghcr-image-refs = pkgs.writeText "ghcr-image-refs.json" (builtins.toJSON (ghcrRefs // {
+              # TODO(remove next release): the old key of workspaceOs.
+              sandboxOs = ghcrRefs.workspaceOs;
+            }));
           } (lib.optionals (!pkgs.stdenv.hostPlatform.isLinux) linuxOnlyPackages);
 
           # `nix run github:chadac-me/scooter#local -- up`
@@ -873,7 +878,7 @@
               (builtins.readDir ./contrib);
           in
           {
-            base = set "modules/sandbox-os";
+            base = set "modules/workspace-os";
             # The out-of-tree fixture, locked here so CI checks it.
             ext-demo = set "nixos-tests/fixtures/contrib-ext";
           } // builtins.mapAttrs (name: _: set "contrib/${name}") contribs;

@@ -18,8 +18,8 @@
     # local.user = "alice";
     # local.email = "alice@example.com";
 
-    # Bigger sandboxes for bigger builds:
-    # sandboxSizes.medium = { cpu = "4"; memory = "8Gi"; hint = "Builds and test suites."; default = true; };
+    # Bigger workspaces for bigger builds:
+    # workspace.sizes.medium = { cpu = "4"; memory = "8Gi"; hint = "Builds and test suites."; default = true; };
   };
 
   # Integrations ("Setting up contribs" in the docs); most need a credential Secret.

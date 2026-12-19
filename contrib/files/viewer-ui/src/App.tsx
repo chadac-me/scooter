@@ -320,7 +320,7 @@ export function App() {
   );
 }
 
-/** Shows queued changes waiting on the sandbox to wake. */
+/** Shows queued changes waiting on the workspace to wake. */
 function SleepBar() {
   const { entries, stalled } = useOutbox();
   const n = entries.filter((e) => !e.error).length;
@@ -337,13 +337,13 @@ function SleepBar() {
       {!stalled && <Loader2 className="size-3.5 animate-spin" />}
       {stalled ? (
         <>
-          <span>The sandbox is still waking. {changes} {n === 1 ? "is" : "are"} saved in this browser and will send once it is up.</span>
+          <span>The workspace is still waking. {changes} {n === 1 ? "is" : "are"} saved in this browser and will send once it is up.</span>
           <button className="ml-auto underline" onClick={() => outbox.poke()}>
             Retry now
           </button>
         </>
       ) : (
-        <span>Sandbox is asleep, waking it to send {changes}.</span>
+        <span>Workspace is asleep, waking it to send {changes}.</span>
       )}
     </div>
   );

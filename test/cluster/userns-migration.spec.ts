@@ -1,13 +1,13 @@
-/** Tier 2: host-root sandbox PVCs survive a move into a user namespace. */
+/** Tier 2: host-root workspace PVCs survive a move into a user namespace. */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 
 import { withCluster, clusterTestsEnabled, type Cluster } from "../support/cluster.js";
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
-const NS = "agent-sandbox-test";
-const IMAGE = process.env.SANDBOX_OS_IMAGE ?? "agent-sandbox-os:latest";
-const RUNTIME_CLASS = process.env.SANDBOX_RUNTIME_CLASS ?? "crun";
+const NS = "scooter-test";
+const IMAGE = process.env.WORKSPACE_OS_IMAGE ?? "agent-workspace-os:latest";
+const RUNTIME_CLASS = process.env.WORKSPACE_RUNTIME_CLASS ?? "crun";
 const POD = `userns-migration-${RUNTIME_CLASS || "default"}`;
 const SELECTOR = `app=${POD}`;
 const CLAIMS = { workspace: `${POD}-workspace`, store: `${POD}-scooter-rw` };
@@ -66,7 +66,7 @@ const dirOutput = (tag: string) =>
 const BUILD =
   'export CU=$(dirname "$(dirname "$(readlink -f "$(command -v mkdir)")")"); nix-build --no-out-link -E "$1"';
 
-maybe("a host-user sandbox migrated into a user namespace keeps its workspace and store", () => {
+maybe("a host-user workspace migrated into a user namespace keeps its workspace and store", () => {
   let cluster: Cluster;
   let builtPath = "";
 

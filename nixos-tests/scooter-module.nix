@@ -1,4 +1,4 @@
-# nixosTest: a mounted `.scooter/module.nix` is applied to the running sandbox by
+# nixosTest: a mounted `.scooter/module.nix` is applied to the running workspace by
 # `scooter-apply-module`, and both its package and its systemd service go live
 # without a reboot and without losing PID 1. The in-pod `nix build` runs offline,
 # so the nixpkgs source and the re-converged toplevel's closure are pre-seeded via
@@ -21,7 +21,7 @@ pkgs.testers.runNixOSTest {
   nodes.machine = { config, pkgs, lib, ... }: {
     imports = [ sandboxModule ] ++ reconverge.contribSandbox.modules;
 
-    # The out-of-tree contrib wired as pkgs/sandbox-os wires one.
+    # The out-of-tree contrib wired as pkgs/workspace-os wires one.
     programs.scooterModule.contribSrcs = reconverge.contribSandbox.outOfTreeSrcs;
     programs.scooterModule.extraReconvergeModuleFiles = reconverge.contribSandbox.treeRelative;
 
@@ -32,7 +32,7 @@ pkgs.testers.runNixOSTest {
     programs.scooterModule.applyOnBoot = lib.mkForce false;
 
     # The mounted `.scooter` dir, a ConfigMap in production.
-    environment.etc."agent-sandbox/scooter/module.nix".source =
+    environment.etc."scooter/deployment/module.nix".source =
       "${scooterFixture}/module.nix";
 
     # Pre-seed the closures the in-pod build needs offline, including `hello`, the lazy tool the module declares.
@@ -77,7 +77,7 @@ pkgs.testers.runNixOSTest {
     current = machine.succeed("readlink -f /run/current-system").strip()
     assert current == "${reconverged}", f"the pod built {current}, not the pre-built ${reconverged}"
 
-    # The sandbox's own rebuild tools must survive the switch.
+    # The workspace's own rebuild tools must survive the switch.
     machine.succeed("command -v scooter-rebuild")
     machine.succeed("command -v scooter-apply-module")
     machine.succeed("command -v scooter-env-status")

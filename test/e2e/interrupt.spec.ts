@@ -12,7 +12,7 @@ import { test, expect } from "./fixtures.js";
 
 const panel = {
   rightPanel: '[data-testid="right-panel"]',
-  sandboxTab: '[data-testid="right-panel-tab-session"]',
+  workspaceTab: '[data-testid="right-panel-tab-session"]',
   approvalsTab: '[data-testid="right-panel-tab-approvals"]',
   root: '[data-testid="interrupt-panel"]',
   option: '[data-testid="interrupt-option"]',
@@ -20,7 +20,7 @@ const panel = {
 };
 
 test.describe("agent option dropdown (interrupt)", () => {
-  // On the full target a fresh conversation provisions a real sandbox before its first run
+  // On the full target a fresh conversation provisions a real workspace before its first run
   // event, and the answer steps retry the click with 60-90s windows.
   test.beforeEach(() => test.setTimeout(180_000));
 
@@ -51,7 +51,7 @@ test.describe("agent option dropdown (interrupt)", () => {
     // returns to the Session tab.
     await expect(page.locator(panel.root)).toHaveCount(0, { timeout: 10_000 });
     await expect(page.locator(panel.rightPanel)).toBeVisible();
-    await expect(page.locator(panel.sandboxTab)).toBeVisible();
+    await expect(page.locator(panel.workspaceTab)).toBeVisible();
   });
 
   test("dismissing the request cancels it", async ({ chat, page }) => {
@@ -74,6 +74,6 @@ test.describe("agent option dropdown (interrupt)", () => {
     }).toPass({ timeout: 60_000 });
     await expect(page.locator(panel.root)).toHaveCount(0, { timeout: 10_000 });
     await expect(page.locator(panel.rightPanel)).toBeVisible();
-    await expect(page.locator(panel.sandboxTab)).toBeVisible();
+    await expect(page.locator(panel.workspaceTab)).toBeVisible();
   });
 });

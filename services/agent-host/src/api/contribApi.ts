@@ -4,7 +4,7 @@
  *
  *   browser ── /contrib-api/<name>/<rest> ──▶ agent-host ── <brokerPrefix>/user/<rest> ──▶ broker
  *   browser ── /conversations/<id>/contrib-api/<name>/<rest>
- *           ──▶ agent-host ── <brokerPrefix>/conversation/<sandboxKey>/<rest> ──▶ broker
+ *           ──▶ agent-host ── <brokerPrefix>/conversation/<workspaceKey>/<rest> ──▶ broker
  *
  * The conversation form sits under /conversations/:id, so the management API's access
  * guard has already refused a caller who may not see that conversation.
@@ -41,7 +41,7 @@ export interface ContribApiDeps {
   brokerUrl: string;
   /** The agent-host's own broker auth headers (its SA token). */
   authHeaders: () => Promise<Record<string, string>>;
-  /** A conversation id or sandbox key -> the broker's key for it; null when unknown. */
+  /** A conversation id or workspace key -> the broker's key for it; null when unknown. */
   conversationKey?: (id: string) => Promise<string | null>;
   /** AUTH_ENFORCE: refuse anonymous callers. Unset, anonymous is the single user and is relayed as such. */
   authEnforced?: boolean;

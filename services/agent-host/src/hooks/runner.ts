@@ -1,4 +1,4 @@
-/** Runs a conversation's hooks in its sandbox, per Claude Code's protocol. */
+/** Runs a conversation's hooks in its workspace, per Claude Code's protocol. */
 
 import type { ExecBackend } from "../types.js";
 import { HOOK_CONDITIONS, HOOK_EVENTS, type HookCondition, type HookDef, type HookEvent, type HookOutcome, type HookRunRecord, type HookRunner } from "./types.js";
@@ -156,8 +156,8 @@ export interface HookRunnerDeps {
   userHooks?: () => Promise<readonly HookDef[]>;
   onRun?: (rec: HookRunRecord) => void;
   cwd?: string;
-  /** Whether the sandbox pod is Ready now, without waiting for it. */
-  sandboxReady?: () => Promise<boolean>;
+  /** Whether the workspace pod is Ready now, without waiting for it. */
+  workspaceReady?: () => Promise<boolean>;
 }
 
 /** Events that gate the model call, so they shouldn't wait on a cold pod. */
@@ -232,7 +232,7 @@ export function createHookRunner(deps: HookRunnerDeps): HookRunner {
       const skippable = (h: HookDef) => PRE_PROMPT_EVENTS.has(event) && !h.failClosed;
       // A failed readiness check runs the hooks anyway.
       const cold =
-        !!deps.sandboxReady && matching.some(skippable) && !(await deps.sandboxReady().catch(() => true));
+        !!deps.workspaceReady && matching.some(skippable) && !(await deps.workspaceReady().catch(() => true));
       const skipped = cold ? matching.filter(skippable) : [];
       const hooks = cold ? matching.filter((h) => !skippable(h)) : matching;
       for (const h of skipped) deps.onRun?.({ id: h.id, ...(h.source ? { source: h.source } : {}), event, decision: "skipped", ms: 0 });

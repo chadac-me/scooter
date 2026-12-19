@@ -1,6 +1,6 @@
 /**
  * Web-service reverse proxy: forwards `/c/<id>/<service>/...` from the browser into
- * the conversation's sandbox pod over HTTP and WebSocket. It lives in the agent-host
+ * the conversation's workspace pod over HTTP and WebSocket. It lives in the agent-host
  * because only the agent-host can resolve <id> to a pod IP. It attaches to
  * agui/server.ts as an HTTP fallback before the 404 and as the `upgrade` listener.
  * Any authenticated user may open any conversation's services (shared by design, #798).
@@ -9,7 +9,7 @@
  * connection. Why: PR #791. The pod address is cached briefly rather than listed
  * from the API server per request. Why: PR #800.
  *
- * On a sandbox host the conversation-router carries the bytes itself: it asks
+ * On a workspace host the conversation-router carries the bytes itself: it asks
  * `GET /internal/web-services/target` for the pod address, port and caller (everything
  * this file resolves), caches the answer, and proxies straight to the pod. Only a request
  * the router cannot route directly (the pod asleep, the unit down, the loading page's
@@ -22,11 +22,11 @@ import type { Duplex } from "node:stream";
 
 import { inboundIdentityHeaders, sessionCookiePrefixes, stripSessionSetCookies, withHandoffIdentity, type UserContext } from "../auth/identity.js";
 import { logger } from "../log.js";
-import type { Conversation, SandboxProvisioner, SessionManager } from "../session/manager.js";
+import type { Conversation, WorkspaceProvisioner, SessionManager } from "../session/manager.js";
 import type { AccessCheck } from "../session/access.js";
 import type { SandboxRef, SessionId } from "../types.js";
 import { serveServiceTheme, type ServiceTheme } from "../theme/serviceTheme.js";
-import { sandboxOrigin } from "./sandboxOrigin.js";
+import { workspaceOrigin } from "./workspaceOrigin.js";
 
 const log = logger("webServiceProxy");
 
@@ -39,7 +39,7 @@ export interface PodTarget {
   podIP: string;
 }
 
-/** Resolve a sandbox ref to its pod name + IP (exec/k8sExec.ts resolvePodTarget). */
+/** Resolve a workspace ref to its pod name + IP (exec/k8sExec.ts resolvePodTarget). */
 export type ResolvePodTarget = (ref: SandboxRef) => Promise<PodTarget>;
 
 // --- service discovery (id + name -> port) -----------------------------------
@@ -80,7 +80,7 @@ export interface WebServiceRegistry {
   stop(conversationId: string, name: string): Promise<void>;
   /** The unit's recent journal for the loading page, or "" if the read fails. */
   logs(conversationId: string, name: string, lines?: number): Promise<string>;
-  /** Whether the sandbox pod is actually Ready (a trivial exec succeeds), as opposed to merely requested. */
+  /** Whether the workspace pod is actually Ready (a trivial exec succeeds), as opposed to merely requested. */
   ready(conversationId: string): Promise<boolean>;
   /** Drop cached descriptors for a conversation (on suspend/resume/start). */
   invalidate(conversationId: string): void;
@@ -94,7 +94,7 @@ export interface WebServiceProxyDeps {
   registry: WebServiceRegistry;
   /** The external host from PUBLIC_URL, for absolute-URL correctness. */
   publicHost: string;
-  /** Bring a down sandbox back up (what the UI's "Start sandbox" does); absent, a navigation to an asleep pod gets a plain 503. */
+  /** Bring a down workspace back up (what the UI's "Start workspace" does); absent, a navigation to an asleep pod gets a plain 503. */
   wake?: (conversationId: string) => Promise<void>;
   /** The request's ingress identity. */
   resolveUser: (req: IncomingMessage) => UserContext | Promise<UserContext>;
@@ -102,23 +102,23 @@ export interface WebServiceProxyDeps {
   accessCheck?: AccessCheck;
   /** Records the caller as steering; a rejection refuses the request. */
   recordVisitor?: (conversationId: string, user: UserContext | undefined) => Promise<void>;
-  /** Parent domain of the per-conversation service hosts (SANDBOX_DOMAIN). When set, services are
+  /** Parent domain of the per-conversation service hosts (WORKSPACE_DOMAIN). When set, services are
    *  served only on their conversation's own host, at /<service>/, and never on the main host. */
-  sandboxDomain?: string;
+  workspaceDomain?: string;
   /** The viewer's theme for `_scooter/theme.*`; absent, those 404. */
   serviceTheme?: (user: UserContext | undefined) => Promise<ServiceTheme>;
-  /** Scheme of the sandbox hosts ("https" unless PUBLIC_URL says otherwise), for redirects to them. */
-  sandboxScheme?: string;
+  /** Scheme of the workspace hosts ("https" unless PUBLIC_URL says otherwise), for redirects to them. */
+  workspaceScheme?: string;
 }
 
-/** Set by the conversation-router, and only by it, on a request it routed from a sandbox host
- *  (<label>.<sandbox domain>): the value is the label. The router has already rewritten the path
+/** Set by the conversation-router, and only by it, on a request it routed from a workspace host
+ *  (<label>.<workspace domain>): the value is the label. The router has already rewritten the path
  *  to /c/<id>/<service>/..., so the browser-visible path is /<service>/... */
-export const SANDBOX_HOST_HEADER = "x-scooter-sandbox-host";
+export const WORKSPACE_HOST_HEADER = "x-scooter-sandbox-host";
 
-/** The sandbox label of a host-routed request, or undefined. */
-export function sandboxLabelOf(req: IncomingMessage): string | undefined {
-  const v = req.headers[SANDBOX_HOST_HEADER];
+/** The workspace label of a host-routed request, or undefined. */
+export function workspaceLabelOf(req: IncomingMessage): string | undefined {
+  const v = req.headers[WORKSPACE_HOST_HEADER];
   const label = Array.isArray(v) ? v[0] : v;
   return label ? label : undefined;
 }
@@ -152,11 +152,11 @@ export interface WebServiceProxy {
   handleInternal(req: IncomingMessage, res: ServerResponse): Promise<boolean>;
 }
 
-/** The cluster-internal routes the conversation-router calls to proxy a sandbox host straight to
+/** The cluster-internal routes the conversation-router calls to proxy a workspace host straight to
  *  the pod. Never routed by the UI's nginx, like /internal/revive. */
 export const INTERNAL_PREFIX = "/internal/web-services";
 
-/** GET <INTERNAL_PREFIX>/target: where a sandbox-host request goes, so the router can carry it. */
+/** GET <INTERNAL_PREFIX>/target: where a workspace-host request goes, so the router can carry it. */
 export interface DirectTarget {
   conversationId: string;
   /** The web service, echoed on the router's touch. */
@@ -206,12 +206,12 @@ export function wantsHtml(accept: string | undefined): boolean {
   return (accept ?? "").includes("text/html");
 }
 
-/** The proxy's `wake`: what the UI's "Start sandbox" does (revive), unless the entry is already
+/** The proxy's `wake`: what the UI's "Start workspace" does (revive), unless the entry is already
  *  running and only its pod is gone, where a Sandbox resume suffices and a revive would rebuild a
  *  live bridge. */
 export function createWake(deps: {
   sessions: SessionManager;
-  provisioner: Pick<SandboxProvisioner, "resume">;
+  provisioner: Pick<WorkspaceProvisioner, "resume">;
   registry: Pick<WebServiceRegistry, "invalidate">;
 }): (conversationId: string) => Promise<void> {
   return async (id) => {
@@ -223,7 +223,7 @@ export function createWake(deps: {
   };
 }
 
-/** The service's prefix exactly as the browser addressed it: `/<service>` on a sandbox host,
+/** The service's prefix exactly as the browser addressed it: `/<service>` on a workspace host,
  *  `/c/<id>/<service>` on the main host. Not the manifest's basePath, which is unexpanded. */
 export function requestBasePath(p: ParsedProxyPath, hostRouted = false): string {
   if (hostRouted) return `/${encodeURIComponent(p.service)}`;
@@ -246,7 +246,7 @@ export function renderLoadingPage(service: string, basePath: string): string {
  .muted{color:#64748b;font-size:.85rem}
 </style></head><body>
 <div class="row"><div class="spin"></div><h2 style="margin:0">Starting ${safe}…</h2></div>
-<p class="muted">The sandbox and service are coming up — this page will load it automatically. Recent log:</p>
+<p class="muted">The workspace and service are coming up — this page will load it automatically. Recent log:</p>
 <pre id="log">(waiting for output…)</pre>
 <p class="muted">Unit: <code>webservice-${safe}</code></p>
 <script>
@@ -265,7 +265,7 @@ export function renderLoadingPage(service: string, basePath: string): string {
          if (atBottom || !shown) logEl.scrollTop = logEl.scrollHeight;
          shown = true;
        }
-     } else if (!shown && j.phase === "sandbox") logEl.textContent = "(starting the sandbox…)";
+     } else if (!shown && j.phase === "sandbox") logEl.textContent = "(starting the workspace…)";
      if (j.running) { location.reload(); return; }
    } catch (e) { /* transient; keep polling */ }
    setTimeout(tick, 1200);
@@ -292,7 +292,7 @@ export function filterHandshakeSetCookies(block: string): string {
 }
 
 /** The path the pod sees: the remainder alone for a stripBasePath service, otherwise the
- *  browser-visible path byte for byte: `/<service>/...` on a sandbox host (the router's
+ *  browser-visible path byte for byte: `/<service>/...` on a workspace host (the router's
  *  `/c/<id>` prefix removed), `/c/<id>/<service>/...` on the main host. */
 export function upstreamPathFor(r: { stripBasePath: boolean; rest: string }, url: URL, hostRouted: boolean): string {
   const search = url.search ?? "";
@@ -307,7 +307,7 @@ export function upstreamPathFor(r: { stripBasePath: boolean; rest: string }, url
  *  browser-facing host as x-forwarded-host — overriding any client-sent value. */
 function podHeaders(headers: IncomingMessage["headers"], host: string): IncomingMessage["headers"] {
   const out = { ...headers };
-  delete out[SANDBOX_HOST_HEADER];
+  delete out[WORKSPACE_HOST_HEADER];
   if (headers.host) out["x-forwarded-host"] = headers.host;
   out.host = host;
   return out;
@@ -315,11 +315,11 @@ function podHeaders(headers: IncomingMessage["headers"], host: string): Incoming
 
 export function createWebServiceProxy(deps: WebServiceProxyDeps): WebServiceProxy {
   const { sessions, resolvePodTarget, registry, wake, resolveUser, serviceTheme } = deps;
-  const sandboxDomain = deps.sandboxDomain || undefined;
+  const workspaceDomain = deps.workspaceDomain || undefined;
 
-  /** Whether this request may reach a service at all: with sandbox hosts on, only through the
+  /** Whether this request may reach a service at all: with workspace hosts on, only through the
    *  conversation's own host; with them off, only through the main host. */
-  const routedHere = (label: string | undefined) => (sandboxDomain ? label !== undefined : label === undefined);
+  const routedHere = (label: string | undefined) => (workspaceDomain ? label !== undefined : label === undefined);
   /** The host label must belong to the conversation it was resolved to. */
   const labelMatches = (label: string | undefined, conversationId: string) =>
     label === undefined || conversationId.startsWith(label);
@@ -334,7 +334,7 @@ export function createWebServiceProxy(deps: WebServiceProxyDeps): WebServiceProx
     lastKick.set(key, now);
     void fn().catch(() => {}); // best-effort; the poll re-kicks after the window
   };
-  const wakeSandbox = (conversationId: string) => {
+  const wakeWorkspace = (conversationId: string) => {
     if (wake) kick(`wake:${conversationId}`, () => wake(conversationId));
   };
   const startService = (conversationId: string, service: string) =>
@@ -440,7 +440,7 @@ export function createWebServiceProxy(deps: WebServiceProxyDeps): WebServiceProx
   // The URL id may be the full threadId or the short hash; a full id this pod has not loaded is
   // hydrated (read-only) so a deep link to a cold conversation does not 404.
   async function lookup(urlId: string) {
-    const known = sessions.get(urlId) ?? (await sessions.getBySandboxKey(urlId));
+    const known = sessions.get(urlId) ?? (await sessions.getByWorkspaceKey(urlId));
     if (known) return known;
     if (!(await sessions.ensureReadable(urlId as never).catch(() => false))) return undefined;
     return sessions.get(urlId);
@@ -456,7 +456,7 @@ export function createWebServiceProxy(deps: WebServiceProxyDeps): WebServiceProx
     const threadId = conv?.threadId ?? conversationId;
     if (!conv || !labelMatches(label, conv.id)) return { ok: false, kind: "error", status: 404, service, threadId };
     const basePath = requestBasePath(parsed, label !== undefined);
-    await sessions.refreshSandbox?.(conv.id);
+    await sessions.refreshWorkspace?.(conv.id);
 
     const current = sessions.get(conv.id) ?? conv;
     // Before any exec: with no pod, exec waits for one.
@@ -519,12 +519,12 @@ export function createWebServiceProxy(deps: WebServiceProxyDeps): WebServiceProx
     const reply = (body: { running: boolean; logs: string; phase: "sandbox" | "service" }) =>
       res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" })
         .end(JSON.stringify(body));
-    await sessions.refreshSandbox?.(conv.id);
+    await sessions.refreshWorkspace?.(conv.id);
 
-    // The poll drives the whole bring-up: wake the sandbox until its pod is ready, then start the
+    // The poll drives the whole bring-up: wake the workspace until its pod is ready, then start the
     // unit, so a page opened on a cold conversation lands in the app without anyone clicking Start.
     if (suspended(sessions.get(conv.id) ?? conv) || !(await registry.ready(conv.id).catch(() => false))) {
-      wakeSandbox(conv.id);
+      wakeWorkspace(conv.id);
       reply({ running: false, logs: "", phase: "sandbox" });
       return true;
     }
@@ -568,12 +568,12 @@ export function createWebServiceProxy(deps: WebServiceProxyDeps): WebServiceProx
     return err.code === "ECONNREFUSED" || err.code === "EHOSTUNREACH" || err.code === "ENETUNREACH";
   }
 
-  /** Where a main-host /c/<id>/<service>/... URL lives on its sandbox host, or undefined. */
-  async function sandboxHostLocation(url: URL): Promise<string | undefined> {
+  /** Where a main-host /c/<id>/<service>/... URL lives on its workspace host, or undefined. */
+  async function workspaceHostLocation(url: URL): Promise<string | undefined> {
     const parsed = parseProxyPath(url.pathname);
     if (!parsed) return undefined;
     const conv = await lookup(parsed.conversationId);
-    const origin = conv && sandboxOrigin(conv.id, { domain: sandboxDomain!, scheme: deps.sandboxScheme || "https" });
+    const origin = conv && workspaceOrigin(conv.id, { domain: workspaceDomain!, scheme: deps.workspaceScheme || "https" });
     return origin ? `${origin}/${encodeURIComponent(parsed.service)}${parsed.rest}${url.search}` : undefined;
   }
 
@@ -604,13 +604,13 @@ export function createWebServiceProxy(deps: WebServiceProxyDeps): WebServiceProx
     }
 
     // Answer the loading page's poll before the normal resolve, which would 502 while the unit is down.
-    const label = sandboxLabelOf(req);
+    const label = workspaceLabelOf(req);
     if (await handleStatus(url.pathname, label, res)) return;
 
-    // With sandbox hosts on, an old main-host link (/c/<id>/<service>/...) moves to the
+    // With workspace hosts on, an old main-host link (/c/<id>/<service>/...) moves to the
     // conversation's own host. Only a navigation or fetch can follow a redirect; anything else 404s.
-    if (sandboxDomain && label === undefined && (req.method === "GET" || req.method === "HEAD")) {
-      const location = await sandboxHostLocation(url);
+    if (workspaceDomain && label === undefined && (req.method === "GET" || req.method === "HEAD")) {
+      const location = await workspaceHostLocation(url);
       if (location) {
         res.writeHead(302, { location, "cache-control": "no-store" }).end();
         return;
@@ -628,10 +628,10 @@ export function createWebServiceProxy(deps: WebServiceProxyDeps): WebServiceProx
     }
     if (!r.ok) {
       if (r.kind === "asleep") {
-        // A navigation wakes the sandbox and waits on the loading page, whose poll starts the unit
+        // A navigation wakes the workspace and waits on the loading page, whose poll starts the unit
         // once the pod is ready; an XHR/asset fetch just gets the 503.
         if (wake && wantsHtml(req.headers.accept)) {
-          wakeSandbox(r.conversationId);
+          wakeWorkspace(r.conversationId);
           const page = renderLoadingPage(r.service, r.basePath);
           res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(page);
         } else {
@@ -701,7 +701,7 @@ export function createWebServiceProxy(deps: WebServiceProxyDeps): WebServiceProx
       socket.write(`HTTP/1.1 ${s} ${s === 404 ? "Not Found" : "Service Unavailable"}\r\nConnection: close\r\n\r\n`);
       socket.destroy();
     })) return;
-    const label = sandboxLabelOf(req);
+    const label = workspaceLabelOf(req);
     const r = await resolve(url.pathname, label);
     if (!r || !r.ok) {
       // A WebSocket to a dead/unreachable service just fails; the navigation that owns
@@ -813,8 +813,8 @@ export function createWebServiceProxy(deps: WebServiceProxyDeps): WebServiceProx
     if (await refuseHidden(req, conversationId, (s) => json(s, { reason: s === 404 ? "not-found" : "unavailable" }))) return true;
     const service = url.searchParams.get("service") ?? "";
     const label = url.searchParams.get("label") || undefined;
-    // Only a sandbox host is carried by the router; the main host stays on handleHttp.
-    if (!sandboxDomain || !label || !conversationId || !service) return json(404, { reason: "not-routable" }), true;
+    // Only a workspace host is carried by the router; the main host stays on handleHttp.
+    if (!workspaceDomain || !label || !conversationId || !service) return json(404, { reason: "not-routable" }), true;
 
     const r = await resolve(`/c/${encodeURIComponent(conversationId)}/${encodeURIComponent(service)}/`, label).catch(() => null);
     if (!r) return json(404, { reason: "not-routable" }), true;

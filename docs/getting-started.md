@@ -20,10 +20,10 @@ the options most deployments change.
   [agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox) controller installed.
   Scooter creates one `Sandbox` per conversation; the controller turns it into a pod.
 - **Kubernetes 1.33 or newer, with crun** (or another runtime that delegates cgroups) registered
-  as a RuntimeClass. Each sandbox runs in its own user namespace, so its root is not root on
+  as a RuntimeClass. Each workspace runs in its own user namespace, so its root is not root on
   the node; that needs containerd 2.0+ or CRI-O, and volumes on ext4, xfs, btrfs or tmpfs.
 - **A CNI that enforces NetworkPolicy** (k3s's built-in controller, Calico, Cilium, …).
-  Scooter isolates sandbox pods with a NetworkPolicy that uses port ranges (`endPort`),
+  Scooter isolates workspace pods with a NetworkPolicy that uses port ranges (`endPort`),
   which all three support.
 - **Nix with flakes enabled**, on the machine you deploy from.
 - **An ingress controller** (nginx, Traefik, …), so the UI is reachable from a browser.
@@ -71,8 +71,8 @@ definitions, so every image reference resolves to a content-addressed tag on
   scooter = {
     namespace = "scooter";
 
-    # The RuntimeClass sandboxes run under (`kubectl get runtimeclass`).
-    sandboxRuntimeClass = "crun";
+    # The RuntimeClass workspaces run under (`kubectl get runtimeclass`).
+    workspace.runtimeClass = "crun";
 
     # The chat UI, plus the broker that holds credentials on the agent's behalf.
     ui.enable = true;
@@ -227,12 +227,12 @@ scooter.scheduler.enable = true;
 This turns on the scheduled-tasks page and lets the agent schedule its own recurring
 work.
 
-### Sandboxes
+### Workspaces
 
 ```nix
 scooter = {
   # The sizes the UI offers and the agent may request. Exactly one is the default.
-  sandboxSizes = {
+  workspace.sizes = {
     small  = { cpu = "1"; memory = "2Gi";  hint = "Small repos."; };
     medium = { cpu = "2"; memory = "4Gi";  hint = "Builds and test suites."; default = true; };
     large  = { cpu = "4"; memory = "16Gi"; hint = "Parallel builds."; };

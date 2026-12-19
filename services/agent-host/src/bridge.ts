@@ -38,7 +38,7 @@ import { SecretRedactor } from "./agent/sensitiveTools.js";
 
 const log = logger("bridge");
 
-/** Where user-attached binary files are materialized inside the sandbox; the prompt
+/** Where user-attached binary files are materialized inside the workspace; the prompt
  *  gets a note listing the saved paths. */
 export const UPLOADS_DIR = "/workspace/uploads";
 
@@ -50,8 +50,8 @@ export function safeUploadName(name: string): string {
   return cleaned || "file";
 }
 
-/** Write a base64 file to `dir`/<sanitized name> in the sandbox; returns the path. */
-export async function writeSandboxFile(exec: ExecBackend, dir: string, file: { name: string; data: string }): Promise<string> {
+/** Write a base64 file to `dir`/<sanitized name> in the workspace; returns the path. */
+export async function writeWorkspaceFile(exec: ExecBackend, dir: string, file: { name: string; data: string }): Promise<string> {
   const path = `${dir}/${safeUploadName(file.name)}`;
   await exec.writeBinaryFile(path, file.data);
   return path;
@@ -59,14 +59,14 @@ export async function writeSandboxFile(exec: ExecBackend, dir: string, file: { n
 
 /** The note appended to the prompt listing where uploaded files were saved. */
 export function buildFileNote(paths: string[]): string {
-  return "The following file attachment(s) have been saved into your sandbox:\n" + paths.map((p) => `- ${p}`).join("\n");
+  return "The following file attachment(s) have been saved into your workspace:\n" + paths.map((p) => `- ${p}`).join("\n");
 }
 
-/** Tells the agent which hooks a cold sandbox pod skipped. */
+/** Tells the agent which hooks a cold workspace pod skipped. */
 export function coldHookNote(ids: string[]): string {
   return (
-    `Hooks skipped because your sandbox is still starting: ${ids.join(", ")}. ` +
-    "Tools that don't run in the sandbox work now; call wait_for_sandbox before sandbox work."
+    `Hooks skipped because your workspace is still starting: ${ids.join(", ")}. ` +
+    "Tools that don't run in the workspace work now; call wait_for_workspace before workspace work."
   );
 }
 
@@ -249,11 +249,11 @@ class SetupAbandonedError extends Error {
   }
 }
 
-// The sandbox never came up; retrying cannot help.
-class SandboxUnavailableError extends Error {
+// The workspace never came up; retrying cannot help.
+class WorkspaceUnavailableError extends Error {
   constructor(cause: unknown) {
-    super(`The sandbox could not be started: ${errorText(cause)}`);
-    this.name = "SandboxUnavailableError";
+    super(`The workspace could not be started: ${errorText(cause)}`);
+    this.name = "WorkspaceUnavailableError";
   }
 }
 
@@ -292,7 +292,7 @@ export function providerDiagnostic(lines: readonly string[] | undefined): string
 export function deadOnArrivalMessage(diagnostic?: string): string {
   return (
     "The agent didn't respond — it started but produced nothing. This has several " +
-    "possible causes: a sandbox/platform version skew (the sandbox pod is running an " +
+    "possible causes: a workspace/platform version skew (the workspace pod is running an " +
     "image from before the last upgrade), a model or credential error (e.g. the " +
     "Bedrock role can't be assumed), or the agent stalling on a tool permission " +
     "prompt nobody can answer. " +
@@ -308,7 +308,7 @@ export interface PromptImage {
   mimeType: string;
 }
 
-/** A binary file attached to a user prompt, materialized into the sandbox at
+/** A binary file attached to a user prompt, materialized into the workspace at
  *  /workspace/uploads/<name> rather than sent as an ACP content block. */
 export interface PromptFile {
   name: string;
@@ -323,7 +323,7 @@ export interface PromptInput {
   text: string;
   /** Images the user attached, resolved to ACP image blocks when the run prompts. */
   images?: PromptImage[];
-  /** Binary file attachments, written to /workspace/uploads/<name> in the sandbox when the run prompts. */
+  /** Binary file attachments, written to /workspace/uploads/<name> in the workspace when the run prompts. */
   files?: PromptFile[];
   /** Set when the platform injected this prompt: the agent receives a system-message
    *  decoration and the turn persists as a SYSTEM_MESSAGE event. */
@@ -486,11 +486,11 @@ export interface BridgeDeps {
    *  means every provider gets the conversation model as-is. */
   modelCatalog?: ModelCatalog;
   /** Gates start() on provisioning; a rejection fails the run. */
-  sandboxReady?: () => Promise<void>;
+  workspaceReady?: () => Promise<void>;
   /** Why the pod wait failed; retries can't help while set. */
-  sandboxNotReady?: () => string | undefined;
-  /** The pod wait in progress, e.g. "the sandbox pod has not been Ready for 5m (…)". */
-  sandboxWaiting?: () => string | undefined;
+  workspaceNotReady?: () => string | undefined;
+  /** The pod wait in progress, e.g. "the workspace pod has not been Ready for 5m (…)". */
+  workspaceWaiting?: () => string | undefined;
   /** The ACP client, or an async factory that creates one on first start(), wrapped into a
    *  one-entry provider registry; mutually exclusive with `acpProviders`. */
   acpClient?: AcpClient | (() => Promise<AcpClient>);
@@ -1298,12 +1298,12 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           waited_ms: setupTimeoutMs,
           retryable: true,
         });
-        const waiting = deps.sandboxWaiting?.();
+        const waiting = deps.workspaceWaiting?.();
         emit({
           type: "RUN_ERROR",
           message:
             `The agent session wasn't ready within ${Math.round(setupTimeoutMs / 1000)}s ` +
-            (waiting ? `: ${waiting}. ` : "(sandbox start, MCP servers or session creation). ") +
+            (waiting ? `: ${waiting}. ` : "(workspace start, MCP servers or session creation). ") +
             "Nothing was sent to the agent; the run will be retried.",
           code: "setup_timeout",
         });
@@ -1487,7 +1487,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           if (bytes) imageBlocks.push({ type: "image", data: bytes.data.toString("base64"), mimeType: bytes.mimeType });
         }
       }
-      // Materialize binary file attachments into the sandbox, logging and skipping a failed
+      // Materialize binary file attachments into the workspace, logging and skipping a failed
       // write.
       const files = batch.flatMap((b) => b.files ?? []);
       const savedFilePaths: string[] = [];
@@ -1498,12 +1498,12 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           savedFilePaths.push(path);
           void deps.exec.writeBinaryFileLater(path, f.data).catch((err: unknown) => {
             log.warn("failed to write an uploaded file", { conversation_id: conversationId, path, error: formatError(err) });
-            self.addNote?.("sandbox", `The upload ${path} could not be written into your sandbox; ask the user to attach it again.`);
+            self.addNote?.("sandbox", `The upload ${path} could not be written into your workspace; ask the user to attach it again.`);
           });
           continue;
         }
         try {
-          savedFilePaths.push(await writeSandboxFile(deps.exec, UPLOADS_DIR, f));
+          savedFilePaths.push(await writeWorkspaceFile(deps.exec, UPLOADS_DIR, f));
         } catch (err) {
           debug("[bridge] failed to write uploaded file %s (continuing): %s", f.name, err);
         }
@@ -1654,29 +1654,29 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           const raw = errorText(err);
           // Replaying a turn that already ran tools re-sends the user's message on top of work it
           // may have finished (a commit, a PR edit), so only a turn that never started is retried.
-          const noSandbox = err instanceof SandboxUnavailableError;
+          const noWorkspace = err instanceof WorkspaceUnavailableError;
           const lostContainer = /unknown session|not connected|disconnected/i.test(raw);
           const badHistory = rejectsSessionHistory(raw);
           // Retry rejected history once, on a session rebuilt from log.
-          const replaySafe = !st.sawActivity && !noSandbox && !(badHistory && resetInputs.has(input));
+          const replaySafe = !st.sawActivity && !noWorkspace && !(badHistory && resetInputs.has(input));
           if (badHistory) resetInputs.add(input);
           // One resume per turn; a waiting message continues instead.
           const willResume =
-            (lostContainer || badHistory) && st.sawActivity === true && !noSandbox && !resumeInputs.has(input) && queue.length === 0;
+            (lostContainer || badHistory) && st.sawActivity === true && !noWorkspace && !resumeInputs.has(input) && queue.length === 0;
           log.warn("acp prompt rejected", { run_id: runId, error: { message: raw, code: errorCode(err) }, saw_activity: st.sawActivity === true, retry: replaySafe, reset_session: badHistory });
           const reason = badHistory ? providerRejectionReason(raw) : undefined;
           const shown = reason ? `The model provider rejected the request: ${reason.replace(/[.\s]*$/, "")}.` : clarifyRunError(raw);
           const reset = badHistory ? " The agent's session was rebuilt from the conversation log, dropping the history the provider rejected." : "";
           emit({
             type: "RUN_ERROR",
-            message: noSandbox
+            message: noWorkspace
               ? `${raw} Nothing was sent to the agent; send the message again to retry.`
               : replaySafe
                 ? `${shown}${reset}`
                 : willResume
                   ? `${shown}${reset} The turn was interrupted after it had started working; the agent will be asked to check its work and continue${badHistory ? "" : " once it reconnects"}.`
                   : `${shown}${reset} The turn was ${st.sawActivity ? "interrupted after it had started working" : "already retried once"}, so it was not retried automatically; send a message to continue.`,
-            ...(noSandbox ? { code: "sandbox_unavailable" } : {}),
+            ...(noWorkspace ? { code: "sandbox_unavailable" } : {}),
           });
           st.resume = willResume ? (badHistory ? RESUME_AFTER_SESSION_RESET : RESUME_AFTER_DISCONNECT) : undefined;
           st.retryable = replaySafe; // the ACP call threw (init/session/stream) before any work — transient; pump retries
@@ -1775,7 +1775,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     let notReady: string | undefined;
     for (let attempt = 1; res.retryable && attempt <= RETRY_MAX; attempt++) {
       // Each retry would wait out the same pod deadline.
-      notReady = deps.sandboxNotReady?.();
+      notReady = deps.workspaceNotReady?.();
       if (notReady) break;
       const delayMs = Math.min(RETRY_BASE_MS * 2 ** (attempt - 1), RETRY_CAP_MS);
       // Logged so a run that fails and then succeeds on retry leaves a trace.
@@ -1791,12 +1791,12 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     }
     if (res.retryable) {
       if (notReady) {
-        log.error("run FAILED: sandbox not ready", { attempts, reason: notReady });
+        log.error("run FAILED: workspace not ready", { attempts, reason: notReady });
         emit({
           type: "RUN_ERROR",
           message:
-            `The sandbox is not ready: ${notReady}. The run was not retried; ` +
-            "send the message again once the sandbox is up, or restart it.",
+            `The workspace is not ready: ${notReady}. The run was not retried; ` +
+            "send the message again once the workspace is up, or restart it.",
           code: "sandbox_not_ready",
         });
       } else if (abandoned) {
@@ -1873,7 +1873,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     provider: deps.pickedProvider,
   });
 
-  // Undefined until the sandbox first answers.
+  // Undefined until the workspace first answers.
   let mcpKnown: OfferedMcpServer[] | undefined;
   // One resolve in flight; a slow one is shared, not stacked.
   let mcpResolving: Promise<void> | undefined;
@@ -1887,7 +1887,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       .then((servers) => {
         mcpKnown = servers;
       }, (err: unknown) => {
-        log.warn("could not resolve sandbox MCP servers; using the last known set", {
+        log.warn("could not resolve workspace MCP servers; using the last known set", {
           conversation_id: conversationId,
           error: formatError(err),
         });
@@ -1936,7 +1936,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
         : (known ?? (deps.config.mcpServers as OfferedMcpServer[] | undefined));
       const mcpServers = resolved;
       // Remember what this session was created with, so a later run can tell whether the
-      // sandbox's set changed.
+      // workspace's set changed.
       const mcpFingerprint = fingerprintOffered((resolved ?? []) as OfferedMcpServer[]);
       const { sessionId: sid } = await client.newSession({
         cwd: deps.config.cwd,
@@ -2057,13 +2057,13 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       debug("[bridge] dropSessionIfMcpChanged: cached session had failed (%s)", formatError(err));
       return;
     }
-    // The sandbox never answered: keep the session.
+    // The workspace never answered: keep the session.
     const known = await currentMcp();
     if (!known) return;
     // An ended run must not close the retry's session.
     const offered = provider.mcpServersFor ? provider.mcpServersFor(conversationId, known) : known;
     if (fingerprintOffered(offered) === settled.mcpFingerprint || abandoned?.()) return;
-    log.info("sandbox MCP servers changed; rebuilding the agent session", {
+    log.info("workspace MCP servers changed; rebuilding the agent session", {
       conversation_id: conversationId,
       provider: providerId,
     });
@@ -2166,8 +2166,8 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       if (started) return;
       starting ??= (async () => {
         // Nothing may touch the pod before it is provisioned.
-        await deps.sandboxReady?.().catch((err: unknown) => {
-          throw new SandboxUnavailableError(err);
+        await deps.workspaceReady?.().catch((err: unknown) => {
+          throw new WorkspaceUnavailableError(err);
         });
         // Establish the first session for a default (interactive) context; the run loop
         // re-resolves per run.

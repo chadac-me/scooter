@@ -1,12 +1,12 @@
 /**
- * show_video: plays a video file from the conversation's sandbox inline in the chat. Models
+ * show_video: plays a video file from the conversation's workspace inline in the chat. Models
  * cannot watch video, so the bytes go to the AssetStore and the tool result carries only a
  * reference the UI renders as a player.
  */
 
-import type { SandboxApiClient } from "../exec/sandboxExec.js";
+import type { SandboxApiClient } from "../exec/workspaceExec.js";
 import { AssetError, type AssetStore } from "../session/assetStore.js";
-import { readSandboxFileBase64, type ImageToolResult } from "./imageTools.js";
+import { readWorkspaceFileBase64, type ImageToolResult } from "./imageTools.js";
 
 /** What buildServer needs to show a conversation's videos. */
 export interface VideoToolsWiring {
@@ -41,7 +41,7 @@ export interface VideoRef {
 
 const err = (text: string): ImageToolResult => ({ content: [{ type: "text", text }], isError: true });
 
-/** Store `path` from the sandbox as an asset and return a result the UI shows as a video. */
+/** Store `path` from the workspace as an asset and return a result the UI shows as a video. */
 export async function handleShowVideo(
   wiring: VideoToolsWiring,
   conversationId: string,
@@ -56,7 +56,7 @@ export async function handleShowVideo(
   }
   try {
     const client = await wiring.client(conversationId);
-    const result = await readSandboxFileBase64(client, path, wiring.maxBytes);
+    const result = await readWorkspaceFileBase64(client, path, wiring.maxBytes);
     if ("error" in result) {
       return err(
         result.tooBig

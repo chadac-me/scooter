@@ -1,7 +1,7 @@
 /**
  * Tier 2: the warm /nix/store PVC pool on a real cluster.
  *
- * Two mechanisms are proved end to end. The warm round-trip: a warm Job boots the sandbox
+ * Two mechanisms are proved end to end. The warm round-trip: a warm Job boots the workspace
  * image against a fresh PVC, its scooter-warm-store-seed unit builds the golden expr into the
  * overlay upper, stamps the clean-shutdown marker and powers off, and a fresh pod over the
  * same image then finds the warmed path valid with no fixup. The reserve CAS: two concurrent
@@ -16,7 +16,7 @@ import { withCluster, clusterTestsEnabled, type Cluster } from "../support/clust
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
 
 const NS = "warm-store-test";
-const IMAGE = process.env.OVERLAY_IMAGE ?? "agent-sandbox-os:latest";
+const IMAGE = process.env.OVERLAY_IMAGE ?? "agent-workspace-os:latest";
 // "Never" for a side-loaded local cluster; "IfNotPresent" or "Always" for a registry-backed one.
 const PULL_POLICY = process.env.OVERLAY_PULL_POLICY ?? "Never";
 // A stable pool tag standing in for the image content tag the controller uses.
@@ -57,7 +57,7 @@ maybe("warm /nix/store PVC pool (round-trip + reserve CAS)", () => {
       spec: { accessModes: ["ReadWriteOnce"], resources: { requests: { storage: "5Gi" } } },
     });
 
-    // 2. The warm Job, mirroring k8s.py _warm_job_manifest: the initContainer writes .warm-request and the sandbox's scooter-warm-store-seed builds it, stamps the marker and powers off.
+    // 2. The warm Job, mirroring k8s.py _warm_job_manifest: the initContainer writes .warm-request and the workspace's scooter-warm-store-seed builds it, stamps the marker and powers off.
     await cluster.apply({
       apiVersion: "batch/v1",
       kind: "Job",

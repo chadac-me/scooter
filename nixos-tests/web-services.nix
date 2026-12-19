@@ -31,8 +31,8 @@ in
 pkgs.testers.runNixOSTest {
   name = "dev-env-web-services";
 
-  # `machine` has no sandbox domain (services under /c/<id>/); `origin` has its own
-  # services origin, as the provisioner injects with SANDBOX_DOMAIN set (services at /<name>/).
+  # `machine` has no workspace domain (services under /c/<id>/); `origin` has its own
+  # services origin, as the provisioner injects with WORKSPACE_DOMAIN set (services at /<name>/).
   nodes.origin = { lib, ... }: {
     imports = [ sandboxModule ];
     boot.kernelParams = [

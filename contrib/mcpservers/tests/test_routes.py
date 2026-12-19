@@ -1,4 +1,4 @@
-"""Only the relay manages servers; a sandbox reads its owner's enabled ones."""
+"""Only the relay manages servers; a workspace reads its owner's enabled ones."""
 
 from __future__ import annotations
 
@@ -138,7 +138,7 @@ async def test_duplicate_names_and_the_cap_are_refused(app):
     assert r.status_code == 400 and "at most" in r.json()["detail"]
 
 
-async def test_a_sandbox_reads_its_owners_enabled_servers(app):
+async def test_a_workspace_reads_its_owners_enabled_servers(app):
     on = await add(app, "alice", args=["--x"])
     off = await add(app, "alice", name="off")
     await add(app, "bob", name="bobs")
@@ -179,7 +179,7 @@ async def test_the_panel_shows_each_server_with_its_last_reported_state(app):
     got = await listing(app, "alice-private")
     assert got["reported_at"] and got["error"] == "x" * 300
     assert [(s["name"], s["state"]) for s in got["servers"]] == [("time", "active"), ("fetch", None), ("old", None)]
-    assert got["servers"][0]["tool_prefix"] == "mcp__sandbox-time__"
+    assert got["servers"][0]["tool_prefix"] == "mcp__workspace-time__"
     assert all("args" not in s for s in got["servers"])
 
 
@@ -191,7 +191,7 @@ async def test_a_report_replaces_the_last_and_stays_with_its_conversation(app):
     assert (await listing(app, "alice-shared"))["servers"][0]["state"] is None
 
 
-async def test_only_a_sandbox_reports_and_only_a_wellformed_report(app):
+async def test_only_a_workspace_reports_and_only_a_wellformed_report(app):
     async with client(app, user="alice", conv="alice-private") as c:
         r = await c.post("/mcpservers/servers/status", json={"servers": []})
     assert r.status_code == 403

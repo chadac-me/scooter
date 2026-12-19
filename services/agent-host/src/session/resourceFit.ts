@@ -1,12 +1,12 @@
 /**
- * Does a declared workload fit the sandbox it is about to run in? A web service's
+ * Does a declared workload fit the workspace it is about to run in? A web service's
  * declared resources are advisory: they never size the pod or block a start, and only
- * turn "my notebook died" into "marimo wants 8Gi, this sandbox is 4Gi". Needs are compared
- * against the sandbox's limits, the hard cap a workload is killed against. Every function
+ * turn "my notebook died" into "marimo wants 8Gi, this workspace is 4Gi". Needs are compared
+ * against the workspace's limits, the hard cap a workload is killed against. Every function
  * is total: an unparseable or absent quantity yields no shortfall rather than a guess.
  */
 
-import type { SandboxResources } from "./resources.js";
+import type { WorkspaceResources } from "./resources.js";
 
 /** What a workload says it needs; an omitted dimension means "no opinion", not zero. */
 export interface ResourceNeed {
@@ -41,20 +41,20 @@ export function memoryToBytes(q: string | undefined): number | undefined {
   return m[2] ? n * MEMORY_UNITS[m[2]] : n;
 }
 
-/** One dimension where the workload wants more than the sandbox has. */
+/** One dimension where the workload wants more than the workspace has. */
 export interface Shortfall {
   dimension: "cpu" | "memory" | "gpu";
   /** The declared requirement, as written. */
   need: string;
-  /** What the sandbox actually caps at, as written. */
+  /** What the workspace actually caps at, as written. */
   have: string;
 }
 
 /**
- * The dimensions where `need` exceeds the sandbox's limits; empty means it fits or we could
+ * The dimensions where `need` exceeds the workspace's limits; empty means it fits or we could
  * not tell, and an uncapped dimension never produces a shortfall.
  */
-export function shortfalls(need: ResourceNeed, have: SandboxResources | undefined): Shortfall[] {
+export function shortfalls(need: ResourceNeed, have: WorkspaceResources | undefined): Shortfall[] {
   const limits = have?.limits;
   if (!limits) return [];
   const out: Shortfall[] = [];
@@ -84,7 +84,7 @@ export function shortfalls(need: ResourceNeed, have: SandboxResources | undefine
 
 /** The same gap in a few words for the Sandbox tab's service card, which pairs it with fitAdvice()
  *  as its tooltip. */
-export function fitSummary(need: ResourceNeed, have: SandboxResources | undefined): string | undefined {
+export function fitSummary(need: ResourceNeed, have: WorkspaceResources | undefined): string | undefined {
   const gaps = shortfalls(need, have);
   if (gaps.length === 0) return undefined;
   return `Needs ${gaps.map((g) => (g.dimension === "gpu" ? `${g.need} GPU` : `${g.need} ${g.dimension}`)).join(" + ")}`;
@@ -95,17 +95,17 @@ export function fitSummary(need: ResourceNeed, have: SandboxResources | undefine
 export function fitAdvice(
   serviceName: string,
   need: ResourceNeed,
-  have: SandboxResources | undefined,
+  have: WorkspaceResources | undefined,
 ): string | undefined {
   const gaps = shortfalls(need, have);
   if (gaps.length === 0) return undefined;
   const parts = gaps.map((g) =>
     g.dimension === "gpu"
-      ? `${g.need} GPU (this sandbox has ${g.have})`
-      : `${g.need} ${g.dimension} (this sandbox caps at ${g.have})`,
+      ? `${g.need} GPU (this workspace has ${g.have})`
+      : `${g.need} ${g.dimension} (this workspace caps at ${g.have})`,
   );
   return (
     `${serviceName} declares it needs ${parts.join(" and ")}. ` +
-    `It will still start, but may be throttled or OOM-killed — consider a larger sandbox size.`
+    `It will still start, but may be throttled or OOM-killed — consider a larger workspace size.`
   );
 }

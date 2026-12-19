@@ -1,5 +1,5 @@
 /**
- * Lazy connect with in-flight dedupe: the sandbox exec client connects on first use
+ * Lazy connect with in-flight dedupe: the workspace exec client connects on first use
  * (a pod-readiness poll of up to ~90s), so a burst of concurrent first tool calls
  * must share one connect. The promise itself is memoized, and cleared on failure so
  * a transient error does not permanently wedge the conversation.
@@ -40,15 +40,15 @@ export function createEpochConnector<T>(connect: () => Promise<T>, epoch: () => 
   };
 }
 
-/** Connection generation per sandbox, keyed namespace/name. */
-const sandboxEpochs = new Map<string, number>();
+/** Connection generation per workspace, keyed namespace/name. */
+const workspaceEpochs = new Map<string, number>();
 const epochKey = (ref: { namespace: string; name: string }) => `${ref.namespace}/${ref.name}`;
 
-export function sandboxEpoch(ref: { namespace: string; name: string }): number {
-  return sandboxEpochs.get(epochKey(ref)) ?? 0;
+export function workspaceEpoch(ref: { namespace: string; name: string }): number {
+  return workspaceEpochs.get(epochKey(ref)) ?? 0;
 }
 
 /** Invalidates cached connections; call after stopping or cycling the pod. */
-export function bumpSandboxEpoch(ref: { namespace: string; name: string }): void {
-  sandboxEpochs.set(epochKey(ref), sandboxEpoch(ref) + 1);
+export function bumpWorkspaceEpoch(ref: { namespace: string; name: string }): void {
+  workspaceEpochs.set(epochKey(ref), workspaceEpoch(ref) + 1);
 }

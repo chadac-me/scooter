@@ -5,7 +5,7 @@ import { describe, it, expect } from "vitest";
 import { createSessionBridge, type AguiEvent } from "../../src/bridge.js";
 import type { AcpClient, PromptParams, SessionUpdate } from "../../src/acp/client.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
-import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 import type { HookEvent, HookFolder, HookOutcome, HookRunner } from "../../src/hooks/types.js";
 
 type Turn = { text?: string; updates?: SessionUpdate[] };
@@ -72,7 +72,7 @@ function makeBridge(
     deathRetryBaseMs?: number;
   } = {},
 ) {
-  const exec = createSandboxExecBackend(createFakeSandboxApi());
+  const exec = createWorkspaceExecBackend(createFakeSandboxApi());
   const bridge = createSessionBridge({
     config: { cwd: "/workspace", skillsDir: "/skills", agent: { command: "fake", args: [], env: {} }, sandbox: { name: "s", namespace: "ns" } },
     exec,
@@ -191,8 +191,8 @@ describe("bridge conversation hooks", () => {
     );
     const { bridge } = makeBridge(agent.client, hooks.runner);
     await bridge.prompt({ threadId: "t", text: "one" });
-    expect(agent.prompts[0]).toContain("Hooks skipped because your sandbox is still starting: card.");
-    expect(agent.prompts[0]).toContain("wait_for_sandbox");
+    expect(agent.prompts[0]).toContain("Hooks skipped because your workspace is still starting: card.");
+    expect(agent.prompts[0]).toContain("wait_for_workspace");
     cold = false;
     await bridge.prompt({ threadId: "t", text: "two" });
     await bridge.prompt({ threadId: "t", text: "three" });
@@ -285,7 +285,7 @@ function hangingSubmit(hangs: (call: number) => boolean) {
 
 const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-describe("bridge hooks on a sandbox that never starts", () => {
+describe("bridge hooks on a workspace that never starts", () => {
   it("lets a Stop end the run while a UserPromptSubmit hook waits, without a retry", async () => {
     const agent = scriptedAgent([]);
     const hooks = hangingSubmit(() => true);

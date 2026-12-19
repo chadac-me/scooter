@@ -6,12 +6,12 @@ import (
 )
 
 func TestDefaultListenAddrsDistinct(t *testing.T) {
-	t.Setenv("SANDBOX_DOMAIN", "sandbox.example.com")
+	t.Setenv("WORKSPACE_DOMAIN", "sandbox.example.com")
 	t.Setenv("SELF_LISTEN_ADDR", ":8081")
-	t.Setenv("SANDBOX_LISTEN_ADDR", "")
+	t.Setenv("WORKSPACE_LISTEN_ADDR", "")
 	cfg := configFromEnv()
 	if err := validateListenAddrs(cfg); err != nil {
-		t.Fatalf("defaults with self-access + sandbox domain collide: %v", err)
+		t.Fatalf("defaults with self-access + workspace domain collide: %v", err)
 	}
 }
 
@@ -21,7 +21,7 @@ func TestValidateListenAddrsCollision(t *testing.T) {
 		cfg  config
 		want string
 	}{
-		{"self vs sandbox", config{listenAddr: ":8080", selfListenAddr: ":8081", sandboxDomain: "d", sandboxListenAddr: "0.0.0.0:8081"}, "SELF_LISTEN_ADDR and SANDBOX_LISTEN_ADDR"},
+		{"self vs workspace", config{listenAddr: ":8080", selfListenAddr: ":8081", workspaceDomain: "d", workspaceListenAddr: "0.0.0.0:8081"}, "SELF_LISTEN_ADDR and WORKSPACE_LISTEN_ADDR"},
 		{"main vs self", config{listenAddr: ":8080", selfListenAddr: ":8080"}, "LISTEN_ADDR and SELF_LISTEN_ADDR"},
 	}
 	for _, c := range cases {
@@ -30,8 +30,8 @@ func TestValidateListenAddrsCollision(t *testing.T) {
 			t.Errorf("%s: got %v, want error mentioning %q", c.name, err, c.want)
 		}
 	}
-	// Sandbox listener off: its address is irrelevant.
-	if err := validateListenAddrs(config{listenAddr: ":8080", selfListenAddr: ":8081", sandboxListenAddr: ":8081"}); err != nil {
-		t.Errorf("disabled sandbox listener flagged: %v", err)
+	// Workspace listener off: its address is irrelevant.
+	if err := validateListenAddrs(config{listenAddr: ":8080", selfListenAddr: ":8081", workspaceListenAddr: ":8081"}); err != nil {
+		t.Errorf("disabled workspace listener flagged: %v", err)
 	}
 }

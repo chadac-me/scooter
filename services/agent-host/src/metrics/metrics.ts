@@ -1,6 +1,6 @@
 /**
  * OpenTelemetry metrics for the agent-host over OTLP: operational metrics (run
- * count and duration by model and outcome, sandbox gauges, errors) and cost/usage
+ * count and duration by model and outcome, workspace gauges, errors) and cost/usage
  * metrics (per-run token counts from goose's session DB via gooseUsage.ts and the
  * derived USD cost via pricing.ts). Configured by the standard OTEL_EXPORTER_OTLP_*
  * env vars plus an on/off flag; when disabled, createMetrics() returns a no-op sink
@@ -35,8 +35,8 @@ export interface MetricsSink {
     ownerEmail?: string | null;
   }): void;
 
-  /** Observed sandbox population (emitted from the idle sweep / provisioner). */
-  setSandboxCounts(counts: { running: number; suspended: number }): void;
+  /** Observed workspace population (emitted from the idle sweep / provisioner). */
+  setWorkspaceCounts(counts: { running: number; suspended: number }): void;
 
   /** A broker request passed through (provider + outcome), if wired. */
   brokerRequest?(attrs: { provider: string; outcome: "ok" | "error" }): void;
@@ -114,14 +114,14 @@ export function createMetrics(config: MetricsConfig): MetricsSink {
   });
 
   // Sandbox population is set from outside and read by the gauge at collection time.
-  let sandboxRunning = 0;
-  let sandboxSuspended = 0;
-  const sandboxGauge: ObservableGauge = meter.createObservableGauge("agent_sandboxes", {
+  let workspaceRunning = 0;
+  let workspaceSuspended = 0;
+  const workspaceGauge: ObservableGauge = meter.createObservableGauge("agent_sandboxes", {
     description: "Sandbox population by state.",
   });
-  sandboxGauge.addCallback((obs) => {
-    obs.observe(sandboxRunning, { state: "running" });
-    obs.observe(sandboxSuspended, { state: "suspended" });
+  workspaceGauge.addCallback((obs) => {
+    obs.observe(workspaceRunning, { state: "running" });
+    obs.observe(workspaceSuspended, { state: "suspended" });
   });
 
   // Per-session usage already counted, so only the per-run delta is emitted.
@@ -199,9 +199,9 @@ export function createMetrics(config: MetricsConfig): MetricsSink {
       void emitUsageDelta(attrs.acpSessionId, attrs.model, user);
     },
 
-    setSandboxCounts(counts) {
-      sandboxRunning = counts.running;
-      sandboxSuspended = counts.suspended;
+    setWorkspaceCounts(counts) {
+      workspaceRunning = counts.running;
+      workspaceSuspended = counts.suspended;
     },
 
     brokerRequest(attrs) {
@@ -236,7 +236,7 @@ export function noopMetrics(): MetricsSink {
   return {
     runStarted() {},
     runFinished() {},
-    setSandboxCounts() {},
+    setWorkspaceCounts() {},
     brokerRequest() {},
     persistenceError() {},
     hookRun() {},

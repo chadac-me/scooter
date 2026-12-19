@@ -1,5 +1,5 @@
 /**
- * show_video: a sandbox video lands in the AssetStore and the result carries only a
+ * show_video: a workspace video lands in the AssetStore and the result carries only a
  * reference the UI plays, never the bytes. The fake client runs the real in-pod script.
  */
 
@@ -15,7 +15,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { handleShowVideo, videoMimeType, type VideoToolsWiring } from "../../src/agent/videoTools.js";
 import { buildServer } from "../../src/agent/mcpServer.js";
 import { createPvcAssetStore } from "../../src/session/assetStore.js";
-import type { SandboxApiClient } from "../../src/exec/sandboxExec.js";
+import type { SandboxApiClient } from "../../src/exec/workspaceExec.js";
 import type { ExecRequest } from "../../src/types.js";
 
 const CLIP = Buffer.from("\x00\x00\x00\x18ftypmp42 not really a video", "binary");
@@ -76,7 +76,7 @@ describe("show_video handler", () => {
     expect(texts(res)[0]).toMatch(/re-encode/);
   });
 
-  it("rejects a non-video path and an empty path without touching the sandbox", async () => {
+  it("rejects a non-video path and an empty path without touching the workspace", async () => {
     const { client, reqs } = hostClient();
     const w = wiring(client);
     expect((await handleShowVideo(w, "c", { path: "/workspace/clip.mov" })).isError).toBe(true);

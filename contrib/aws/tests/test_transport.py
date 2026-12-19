@@ -65,8 +65,8 @@ class FakeIam(IamProvisioner):
 
 def _identity(cid: str):
     return lambda: Identity(
-        conversation_id=cid, namespace="agent-sandbox",
-        service_account=f"system:serviceaccount:agent-sandbox:sandbox-{cid}",
+        conversation_id=cid, namespace="scooter",
+        service_account=f"system:serviceaccount:scooter:sandbox-{cid}",
     )
 
 
@@ -244,7 +244,7 @@ def test_can_approve_route_reflects_the_openfga_check(tmp_path):
 
 
 def test_approve_requires_approver_identity(tmp_path):
-    """approve/deny are gated on is_approver, so a sandbox identity gets 403."""
+    """approve/deny are gated on is_approver, so a workspace identity gets 403."""
     store = PermissionStore(StoreConfig(dsn=f"sqlite+aiosqlite:///{tmp_path / 'b.db'}"))
     service = PermissionService(store=store, iam=FakeIam(), account_registry=REGISTRY,
                                 config=ServiceConfig(broker_principal_arn="arn:...:broker"))
@@ -268,7 +268,7 @@ def test_approve_requires_approver_identity(tmp_path):
         assert client.post(f"/aws/aws/{rid}/approve").status_code == 403
 
         app.dependency_overrides[authenticate] = lambda: Identity(
-            conversation_id="", namespace="agent-sandbox",
+            conversation_id="", namespace="scooter",
             service_account="system:serviceaccount:agent-manager:agent-host", is_approver=True,
         )
         assert client.post(f"/aws/aws/{rid}/approve").status_code == 200

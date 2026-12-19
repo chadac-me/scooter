@@ -10,12 +10,12 @@ import { test } from "./fixtures.js";
 import { fullOnly } from "./target.js";
 
 /** Parent domain of the per-conversation service origins, set when the platform has them on. */
-const SANDBOX_DOMAIN = process.env.E2E_SANDBOX_DOMAIN ?? "";
+const WORKSPACE_DOMAIN = process.env.E2E_SANDBOX_DOMAIN ?? "";
 
 fullOnly("needs multiple agent-host pods behind the router")(
   "multi-pod conversation routing",
   () => {
-    // Every turn here execs in a real sandbox and completeTurn's default is 120s on this
+    // Every turn here execs in a real workspace and completeTurn's default is 120s on this
     // target, so the suite ceiling is too low.
     test.beforeEach(() => test.setTimeout(300_000));
 
@@ -131,16 +131,16 @@ fullOnly("needs kubectl access to delete the owner pod mid-run")(
   },
 );
 
-fullOnly("needs a real sandbox pod and its declared web services behind the router")(
+fullOnly("needs a real workspace pod and its declared web services behind the router")(
   "opening a web service from the browser",
   () => {
     test("the services list is right and a stopped service lands in the app", async ({ chat, page, request, baseURL }) => {
-      // The first start of `terminal` builds ttyd in-pod, on top of a real sandbox boot. PR #799.
+      // The first start of `terminal` builds ttyd in-pod, on top of a real workspace boot. PR #799.
       test.setTimeout(420_000);
       const base = (baseURL ?? "").replace(/\/$/, "");
 
       await chat.open();
-      await chat.completeTurn("bring the sandbox up", 100_000);
+      await chat.completeTurn("bring the workspace up", 100_000);
       const thread = new URL(page.url()).searchParams.get("thread");
       expect(thread, "the URL must name a conversation").toBeTruthy();
 
@@ -149,7 +149,7 @@ fullOnly("needs a real sandbox pod and its declared web services behind the rout
         expect(res.ok(), `web-services answered ${res.status()}`).toBeTruthy();
         return ((await res.json()) as { services: Array<{ name: string }> }).services.map((s) => s.name);
       };
-      // The sandbox has no readiness probe, so the turn can finish before boot has rendered the
+      // The workspace has no readiness probe, so the turn can finish before boot has rendered the
       // manifest; the list legitimately starts empty, as the UI's poll also sees.
       await expect.poll(serviceNames, { timeout: 60_000 }).toContain("terminal");
       // From then on whichever pod answers must keep listing it, not a stale empty set.
@@ -167,13 +167,13 @@ fullOnly("needs a real sandbox pod and its declared web services behind the rout
       await page.goto(`${base}/c/${encodeURIComponent(thread!)}/terminal/`);
       await expect(page.locator(".xterm")).toBeVisible({ timeout: 300_000 });
 
-      if (!SANDBOX_DOMAIN) {
+      if (!WORKSPACE_DOMAIN) {
         await wsOutput;
         return;
       }
       // With per-conversation service origins on, that old main-host link moved to the
       // conversation's own host, and the router carried the bytes straight from the pod.
-      const origin = `https://${thread!.slice(0, 8)}.${SANDBOX_DOMAIN}`;
+      const origin = `https://${thread!.slice(0, 8)}.${WORKSPACE_DOMAIN}`;
       expect(page.url()).toBe(`${origin}/terminal/`);
       expect(await wsOutput).toMatch(new RegExp(`^wss://${thread!.slice(0, 8)}\\.`));
       const route = await page.evaluate(async () => (await fetch(location.href, { cache: "no-store" })).headers.get("x-scooter-route"));
@@ -182,23 +182,23 @@ fullOnly("needs a real sandbox pod and its declared web services behind the rout
   },
 );
 
-fullOnly("needs the router's sandbox listener behind a wildcard host")(
+fullOnly("needs the router's workspace listener behind a wildcard host")(
   "per-conversation service origins",
   () => {
-    test.skip(!SANDBOX_DOMAIN, "the platform has no ingress.sandboxDomain");
+    test.skip(!WORKSPACE_DOMAIN, "the platform has no ingress.workspaceDomain");
 
-    test("a sandbox host serves its conversation's services and nothing else", async ({ chat, page, request, baseURL }) => {
+    test("a workspace host serves its conversation's services and nothing else", async ({ chat, page, request, baseURL }) => {
       test.setTimeout(300_000);
       const base = (baseURL ?? "").replace(/\/$/, "");
       // A host no conversation owns: the router 404s it before anything is woken.
-      const unknown = await page.goto(`https://ffffffff.${SANDBOX_DOMAIN}/terminal/`);
+      const unknown = await page.goto(`https://ffffffff.${WORKSPACE_DOMAIN}/terminal/`);
       expect(unknown?.status()).toBe(404);
 
       await chat.open();
       await chat.completeTurn("a conversation to own a host", 100_000);
       const thread = new URL(page.url()).searchParams.get("thread");
       expect(thread, "the URL must name a conversation").toBeTruthy();
-      const origin = `https://${thread!.slice(0, 8)}.${SANDBOX_DOMAIN}`;
+      const origin = `https://${thread!.slice(0, 8)}.${WORKSPACE_DOMAIN}`;
       // Until boot renders the manifest an undeclared name looks like a sleeping service (the
       // loading page), so wait for it before asserting what is not a service.
       await expect
@@ -211,7 +211,7 @@ fullOnly("needs the router's sandbox listener behind a wildcard host")(
       // The host's root and the main app's routes are not services, so none of them is served there.
       for (const path of ["/", "/conversations", "/agui", `/c/${thread}/terminal/`]) {
         const res = await page.goto(`${origin}${path}`);
-        expect(res?.status(), `${path} on the sandbox host`).toBe(404);
+        expect(res?.status(), `${path} on the workspace host`).toBe(404);
       }
     });
   },

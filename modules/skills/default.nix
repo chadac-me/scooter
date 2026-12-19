@@ -9,10 +9,10 @@
 # A deployment declares them here directly. A contrib is only a convenient way to
 # add entries: `contribs.<name>.skillDirs` lands here when the contrib is enabled.
 #
-# The directory is split between the agent and the sandbox:
+# The directory is split between the agent and the workspace:
 #   - the agent gets SKILL.md (modules/platform.nix ships it in the skills ConfigMap);
-#   - the sandbox gets the whole directory at /etc/scooter/skills/<name>
-#     (./sandbox.nix), where the agent's shell runs its scripts.
+#   - the workspace gets the whole directory at /etc/scooter/skills/<name>
+#     (./workspace.nix), where the agent's shell runs its scripts.
 #
 # A `source` names only the repo; its commit and narHash are pinned in ./skills.lock
 # (`just lock-skills`), so the declaration stays lib-only. Lib-only, so the kubenix
@@ -20,7 +20,7 @@
 # re-converge never evaluates this file: it has no network, and pinned or not,
 # `fetchTree` still goes to the network (Why: PR #827). It reads the copies the
 # image baked into the vendored tree instead
-# (modules/sandbox-os/runtime-converge/reconverge-inputs.nix), with the same content
+# (modules/workspace-os/runtime-converge/reconverge-inputs.nix), with the same content
 # and name, so the same store path, and a self-modify neither fetches nor churns /etc.
 { config, lib, ... }:
 
@@ -86,7 +86,7 @@ in
       description = ''
         Agent skills that are DIRECTORIES, keyed by the skill name the agent sees.
         The agent gets SKILL.md, with a note after its frontmatter naming
-        /etc/scooter/skills/<name>, where the sandbox gets the whole directory.
+        /etc/scooter/skills/<name>, where the workspace gets the whole directory.
         Set exactly one of `path` or `source` per entry. An enabled contrib's
         `contribs.<name>.skillDirs` are added here.
       '';

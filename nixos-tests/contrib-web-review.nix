@@ -1,4 +1,4 @@
-# nixosTest: contrib/web-review's sandbox half, booted. The proxy and CLI are covered
+# nixosTest: contrib/web-review's workspace half, booted. The proxy and CLI are covered
 # by their Go tests and the overlay by tests/ui/review.ui.mjs; what only a VM shows is
 # the wiring: Review is off until webReview.target is set, `review target` writes that
 # module and rebuilds, and a target's dev server (`run`) or the agent's own unit
@@ -9,7 +9,7 @@
 let
   serve = "${pkgs.python3}/bin/python3 ${../contrib/web-review/example}/serve.py";
   common = {
-    imports = [ sandboxModule ../contrib/web-review/sandbox.nix ];
+    imports = [ sandboxModule ../contrib/web-review/workspace.nix ];
     boot.kernelParams = [ "CONVERSATION_ID=conv-review" ];
     # Headless screenshots need chromium, which this test doesn't exercise.
     webReview.chromium = null;

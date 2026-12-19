@@ -62,8 +62,8 @@ in
       # The agent's instructions, shipped when the contrib is enabled.
       skills."scooter-acme.md" = ./skills/scooter-acme.md;
 
-      # A NixOS module added to the sandbox image.
-      sandbox.module = ./sandbox.nix;
+      # A NixOS module added to the workspace image.
+      workspace.module = ./workspace.nix;
 
       # Brand row and tool cards in the chat UI.
       ui.source = { label = "Acme"; icon = ./icon.svg; color = "#E5484D"; };
@@ -73,8 +73,8 @@ in
 }
 ```
 
-`skills`, `sandbox.module` and `ui` each have their own page: [Skills](skills.md),
-[The sandbox module](sandbox.md) and [UI metadata](ui.md). A contrib that raises human
+`skills`, `workspace.module` and `ui` each have their own page: [Skills](skills.md),
+[The workspace module](sandbox.md) and [UI metadata](ui.md). A contrib that raises human
 approvals also sets `approvals` (see [the broker provider](broker.md#human-approvals)).
 Leave out any part your contrib doesn't need.
 
@@ -85,7 +85,7 @@ Leave out any part your contrib doesn't need.
     activate it anywhere. Turn it on in both of these:
 
     1. **The images.** Enable it in `.github/deployment/config.nix`, the contrib set CI
-       builds into the published broker, webhooks and sandbox images. Without this its
+       builds into the published broker, webhooks and workspace images. Without this its
        code isn't in the images at all.
 
         ```nix
@@ -112,7 +112,7 @@ Leave out any part your contrib doesn't need.
 ### What this file can use
 
 `contrib.nix` is read by every evaluation that touches contribs: the package build, the
-Kubernetes render, and the sandbox image, including its in-pod rebuild. Some of those
+Kubernetes render, and the workspace image, including its in-pod rebuild. Some of those
 have no `pkgs` and no `scooter.*` options, so this file may use **only `lib`**. It
 declares; it doesn't render. Env for the broker and webhooks containers goes in
 `services.<svc>.env`; any other Kubernetes config goes in [`deployment.nix`](deployment.md).
@@ -138,7 +138,7 @@ can never half-configure an integration.
 
 `services` has a fixed set of keys, `broker` and `webhooks`, so a typo like
 `services.brokr` is an evaluation error rather than a half that silently never gets
-built. A contrib that needs neither, like the sandbox-only `contrib/code-server`, leaves
+built. A contrib that needs neither, like the workspace-only `contrib/code-server`, leaves
 `services` out.
 
 `pythonDeps` receives a package set that also contains the other contribs, under

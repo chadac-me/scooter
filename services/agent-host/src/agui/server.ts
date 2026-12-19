@@ -13,7 +13,7 @@ import type { BaseEvent } from "@ag-ui/core";
 import { userAssertionOf, type AguiEvent, type ApproverIdentity } from "../bridge.js";
 import type { SessionId, ThreadId } from "../types.js";
 import type { Router } from "../http/router.js";
-import { sandboxLabelOf, type WebServiceProxy } from "../proxy/webServiceProxy.js";
+import { workspaceLabelOf, type WebServiceProxy } from "../proxy/webServiceProxy.js";
 import type { createAcpSocket } from "../acp/conversationSocket.js";
 
 type AcpSocketHandler = ReturnType<typeof createAcpSocket>;
@@ -37,7 +37,7 @@ export interface InboundImage {
   mimeType: string;
 }
 
-/** A non-image attachment (base64 bytes) that the agent-host materializes into the sandbox at /workspace/uploads/<name>. */
+/** A non-image attachment (base64 bytes) that the agent-host materializes into the workspace at /workspace/uploads/<name>. */
 export interface InboundFile {
   name: string;
   data: string; // base64
@@ -108,7 +108,7 @@ export interface RunAgentInput {
   owner?: string;
   /** Images attached to the latest user message (base64). */
   images?: InboundImage[];
-  /** Binary file attachments on the latest user message (base64), materialized into the sandbox at /workspace/uploads/<name>. */
+  /** Binary file attachments on the latest user message (base64), materialized into the workspace at /workspace/uploads/<name>. */
   files?: InboundFile[];
   /** System message source set by a platform caller (webhooks, scheduler), so the agent sees a "system event" and the UI can hide it; harmless if spoofed. */
   source?: string;
@@ -383,15 +383,15 @@ export function createAguiServer(): AguiServer {
       }
     }
 
-    // A request routed from a sandbox host reaches web services and nothing else, even if the
+    // A request routed from a workspace host reaches web services and nothing else, even if the
     // router let something else through.
-    if (sandboxLabelOf(req) !== undefined) {
+    if (workspaceLabelOf(req) !== undefined) {
       if (mountedProxy && mountedProxy.matches(url.pathname)) await mountedProxy.handleHttp(req, res);
       else res.writeHead(404).end();
       return;
     }
 
-    // The router's cluster-internal web-service routes (direct proxying of sandbox hosts).
+    // The router's cluster-internal web-service routes (direct proxying of workspace hosts).
     if (mountedProxy && (await mountedProxy.handleInternal(req, res))) return;
 
     // Management API (mounted router) is tried first.
@@ -671,7 +671,7 @@ export function createAguiServer(): AguiServer {
         const dispatchUpgrade = (req: IncomingMessage, socket: import("node:stream").Duplex, head: Buffer) => {
           const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
           const registered = upgradeHandlers.get(pathname);
-          if (registered && sandboxLabelOf(req) === undefined) {
+          if (registered && workspaceLabelOf(req) === undefined) {
             registered(req, socket, head);
           } else if (mountedAcp && mountedAcp.matches(pathname)) {
             mountedAcp.handleUpgrade(req, socket, head).catch(() => socket.destroy());

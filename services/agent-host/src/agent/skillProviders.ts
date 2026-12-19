@@ -1,4 +1,4 @@
-/** Skill providers: sandbox commands that hand a conversation extra skills. */
+/** Skill providers: workspace commands that hand a conversation extra skills. */
 
 import { formatError, logger } from "../log.js";
 
@@ -12,7 +12,7 @@ export interface SkillProviderDef {
   id: string;
   /** Bash script; prints `{"skills": [...]}`. */
   command?: string;
-  /** Broker path the agent-host GETs instead; needs no sandbox. */
+  /** Broker path the agent-host GETs instead; needs no workspace. */
   brokerPath?: string;
   /** Seconds before the command is killed. */
   timeoutSec: number;
@@ -75,7 +75,7 @@ export interface ProviderExec {
 
 export interface SkillProviderRegistryDeps {
   providers: readonly SkillProviderDef[];
-  sandboxFor(conversationId: string): SandboxRef | undefined;
+  workspaceFor(conversationId: string): SandboxRef | undefined;
   connect(ref: SandboxRef): Promise<ProviderExec>;
   /** Whether the pod answers now; absent means always. */
   ready?(ref: SandboxRef): Promise<boolean>;
@@ -91,7 +91,7 @@ export interface SkillProviderRegistry {
 interface ProviderState {
   running?: Promise<void>;
   cache?: { files: ProvidedSkillFile[]; at: number };
-  /** The sandbox lacks the provider's command; stop asking it. */
+  /** The workspace lacks the provider's command; stop asking it. */
   unsupported?: boolean;
 }
 
@@ -125,8 +125,8 @@ export function createSkillProviderRegistry(
       st.unsupported = true;
       return;
     }
-    const ref = deps.sandboxFor(conversationId);
-    if (!ref) throw new Error(`no sandbox for conversation ${conversationId}`);
+    const ref = deps.workspaceFor(conversationId);
+    if (!ref) throw new Error(`no workspace for conversation ${conversationId}`);
     const exec = await deps.connect(ref);
     const r = await exec.execute(
       {
@@ -140,7 +140,7 @@ export function createSkillProviderRegistry(
     );
     if (r.exitCode === NOT_FOUND) {
       st.unsupported = true;
-      log.info("skill provider's command is missing in this sandbox; skipping it", {
+      log.info("skill provider's command is missing in this workspace; skipping it", {
         conversation_id: conversationId,
         provider: p.id,
       });
@@ -152,7 +152,7 @@ export function createSkillProviderRegistry(
 
   /** One pod lookup; a failed check counts as ready. */
   async function podReady(conversationId: string): Promise<boolean> {
-    const ref = deps.sandboxFor(conversationId);
+    const ref = deps.workspaceFor(conversationId);
     if (!ref || !deps.ready) return true;
     return deps.ready(ref).catch(() => true);
   }
@@ -190,7 +190,7 @@ export function createSkillProviderRegistry(
 
   return {
     async skills(conversationId, owner) {
-      if (!providers.length || !deps.sandboxFor(conversationId)) return [];
+      if (!providers.length || !deps.workspaceFor(conversationId)) return [];
       const answers = await Promise.all(providers.map((p) => one(p, conversationId, owner)));
       return answers.flat();
     },

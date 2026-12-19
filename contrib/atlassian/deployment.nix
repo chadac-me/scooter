@@ -1,4 +1,4 @@
-# atlassian's deployment half: the products and cloud id or site URLs the sandbox
+# atlassian's deployment half: the products and cloud id or site URLs the workspace
 # calls, and under auth = "token" each product's token mounted into the broker.
 { config, lib, ... }:
 
@@ -13,7 +13,7 @@ in
 {
   config = lib.mkIf live {
     # No token: the forge proxy injects its own.
-    scooter.sandboxPod.extraEnv =
+    scooter.workspace.pod.extraEnv =
       [ { name = "ATLASSIAN_PRODUCTS"; value = lib.concatStringsSep " " products; } ]
       ++ lib.optional (!token && ccfg.cloudId != "") { name = "ATLASSIAN_CLOUD_ID"; value = ccfg.cloudId; }
       ++ lib.optionals token (

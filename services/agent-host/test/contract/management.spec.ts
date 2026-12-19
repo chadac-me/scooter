@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { createManagementApi, SANDBOX_SOURCE, raiseApprovalInterrupt, fetchPendingApprovals, fetchPendingApprovalsByKeys, approvalAgentMessage, approvalWithdrawnNotice, canApproveFromBroker, parseByteRange, type CanApproveAnswer } from "../../src/api/management.js";
+import { createManagementApi, WORKSPACE_SOURCE, raiseApprovalInterrupt, fetchPendingApprovals, fetchPendingApprovalsByKeys, approvalAgentMessage, approvalWithdrawnNotice, canApproveFromBroker, parseByteRange, type CanApproveAnswer } from "../../src/api/management.js";
 import { UserSkillError, type UserSkillStore } from "../../src/session/userSkillStore.js";
 import { createMemoryUserHookSettingsStore, type UserHookSettingsStore } from "../../src/hooks/userHookSettingsStore.js";
 import { createMemoryUserHookStore, type UserHookStore } from "../../src/hooks/userHookStore.js";
@@ -70,7 +70,7 @@ function fakeSessions(): SessionManager {
     }),
     get: (id) => store.get(id),
     // Resolve by the short DNS-safe hash of the threadId the broker sends.
-    getBySandboxKey: vi.fn(async (shortHash) =>
+    getByWorkspaceKey: vi.fn(async (shortHash) =>
       [...store.values()].find((c) => shortHash === shortIdOf(c.threadId)),
     ),
     list: () => [...store.values()],
@@ -376,14 +376,14 @@ describe("management API", () => {
   });
 
 
-  it("GET /conversations/:id/resources returns the sandbox size when wired", async () => {
+  it("GET /conversations/:id/resources returns the workspace size when wired", async () => {
     const size = { requests: { cpu: "500m", memory: "1Gi" }, limits: { memory: "4Gi" } };
     const api = createManagementApi({
       sessions: fakeSessions(),
       store: fakeStore([]),
       server: stubServer,
       answerInterrupt: async () => ({ ok: true }),
-      sandboxResources: async () => size,
+      workspaceResources: async () => size,
     });
     const { status, json } = await call(api, "GET", "/conversations/c1/resources");
     expect(status).toBe(200);
@@ -403,7 +403,7 @@ describe("management API", () => {
       store: fakeStore([]),
       server: stubServer,
       answerInterrupt: async () => ({ ok: true }),
-      sandboxResources: async () => {
+      workspaceResources: async () => {
         throw new Error("broker down");
       },
     });
@@ -424,7 +424,7 @@ describe("management API", () => {
   it("POST /conversations/:id/restart returns the restart result", async () => {
     const sessions = fakeSessions();
     const result = { fromImage: "os:old", toImage: "os:new", imageCurrent: true, sizeApplied: false, ready: true };
-    sessions.restartSandbox = vi.fn(async () => result);
+    sessions.restartWorkspace = vi.fn(async () => result);
     const api = createManagementApi({ sessions, store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }) });
     const { status, json } = await call(api, "POST", "/conversations/c1/restart");
     expect(status).toBe(200);
@@ -433,8 +433,8 @@ describe("management API", () => {
 
   it("POST /conversations/:id/restart maps a run in flight to 409", async () => {
     const sessions = fakeSessions();
-    sessions.restartSandbox = vi.fn(async () => {
-      throw Object.assign(new Error("conversation c2 is running in this sandbox"), { code: 409 });
+    sessions.restartWorkspace = vi.fn(async () => {
+      throw Object.assign(new Error("conversation c2 is running in this workspace"), { code: 409 });
     });
     const api = createManagementApi({ sessions, store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }) });
     const { status, json } = await call(api, "POST", "/conversations/c1/restart");
@@ -445,18 +445,18 @@ describe("management API", () => {
   it("POST /conversations/:id/restart 403s for another user's conversation", async () => {
     const sessions = fakeSessions();
     (sessions.get("c1") as any).owner = "bob";
-    sessions.restartSandbox = vi.fn();
+    sessions.restartWorkspace = vi.fn();
     const api = createManagementApi({ sessions, store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }) });
     const { status } = await call(api, "POST", "/conversations/c1/restart", undefined, { "x-auth-user": "alice" });
     expect(status).toBe(403);
-    expect(sessions.restartSandbox).not.toHaveBeenCalled();
+    expect(sessions.restartWorkspace).not.toHaveBeenCalled();
   });
 
   it("POST /conversations/:id/restart lets an anonymous caller restart an owned conversation only in single-user mode", async () => {
     const restart = async (authEnforced: boolean) => {
       const sessions = fakeSessions();
       (sessions.get("c1") as any).owner = "bob";
-      sessions.restartSandbox = vi.fn(async () => ({}) as never);
+      sessions.restartWorkspace = vi.fn(async () => ({}) as never);
       const api = createManagementApi({
         sessions,
         store: fakeStore([]),
@@ -786,15 +786,15 @@ describe("management API", () => {
     expect(sessions.enqueueByThread).toHaveBeenCalledWith("c1", "a remark", "files", PRIORITY_INTERRUPT);
   });
 
-  it("POST /conversations/:id/messages from a sandbox gets the sandbox source", async () => {
+  it("POST /conversations/:id/messages from a workspace gets the workspace source", async () => {
     const sessions = fakeSessions();
     const api = createManagementApi({ sessions, store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }) });
     const { status } = await call(api, "POST", "/conversations/c1/messages", { text: "go on" }, { "x-scooter-caller": "sandbox" });
     expect(status).toBe(202);
-    expect(sessions.enqueueByThread).toHaveBeenCalledWith("c1", "go on", SANDBOX_SOURCE, PRIORITY_INTERRUPT);
+    expect(sessions.enqueueByThread).toHaveBeenCalledWith("c1", "go on", WORKSPACE_SOURCE, PRIORITY_INTERRUPT);
   });
 
-  it("POST /conversations/:id/messages from a sandbox keeps its own source", async () => {
+  it("POST /conversations/:id/messages from a workspace keeps its own source", async () => {
     const sessions = fakeSessions();
     const api = createManagementApi({ sessions, store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }) });
     await call(api, "POST", "/conversations/c1/messages", { text: "a remark", source: "files" }, { "x-scooter-caller": "sandbox" });
@@ -1096,52 +1096,52 @@ describe("management API", () => {
     });
   });
 
-  // --- sandbox file I/O for contribs ------------------------------------------
+  // --- workspace file I/O for contribs ------------------------------------------
 
   const baseDeps = () => ({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }) });
 
   it("POST /conversations/:id/files writes to the caller's dir and returns the path", async () => {
-    const writeSandboxFile = vi.fn(async (_id: string, f: { dir: string; name: string }) => `${f.dir}/${f.name}`);
-    const api = createManagementApi({ ...baseDeps(), writeSandboxFile });
+    const writeWorkspaceFile = vi.fn(async (_id: string, f: { dir: string; name: string }) => `${f.dir}/${f.name}`);
+    const api = createManagementApi({ ...baseDeps(), writeWorkspaceFile });
     const { status, json } = await call(api, "POST", "/conversations/c1/files", { dir: "/workspace/out", name: "cat.png", data: "YWJj" });
     expect(status).toBe(201);
     expect((json as any).path).toBe("/workspace/out/cat.png");
-    expect(writeSandboxFile).toHaveBeenCalledWith("c1", { dir: "/workspace/out", name: "cat.png", data: "YWJj" });
+    expect(writeWorkspaceFile).toHaveBeenCalledWith("c1", { dir: "/workspace/out", name: "cat.png", data: "YWJj" });
   });
 
   it("POST /conversations/:id/files rejects a missing field or a dir outside /workspace", async () => {
-    const writeSandboxFile = vi.fn();
-    const api = createManagementApi({ ...baseDeps(), writeSandboxFile });
+    const writeWorkspaceFile = vi.fn();
+    const api = createManagementApi({ ...baseDeps(), writeWorkspaceFile });
     expect((await call(api, "POST", "/conversations/c1/files", { dir: "/workspace", name: "a" })).status).toBe(400);
     expect((await call(api, "POST", "/conversations/c1/files", { dir: "/workspace/../etc", name: "a", data: "YQ==" })).status).toBe(400);
     expect((await call(api, "POST", "/conversations/c1/files", { dir: "/tmp", name: "a", data: "YQ==" })).status).toBe(400);
-    expect(writeSandboxFile).not.toHaveBeenCalled();
+    expect(writeWorkspaceFile).not.toHaveBeenCalled();
   });
 
-  it("POST /conversations/:id/files 501s when no writer is wired (fake sandbox)", async () => {
+  it("POST /conversations/:id/files 501s when no writer is wired (fake workspace)", async () => {
     const api = createManagementApi(baseDeps());
     const { status } = await call(api, "POST", "/conversations/c1/files", { dir: "/workspace/x", name: "a", data: "YQ==" });
     expect(status).toBe(501);
   });
 
-  it("GET /conversations/:id/files?path=... reads through readSandboxFile", async () => {
-    const readSandboxFile = vi.fn(async () => ({ data: "YWJj" }));
-    const api = createManagementApi({ ...baseDeps(), readSandboxFile });
+  it("GET /conversations/:id/files?path=... reads through readWorkspaceFile", async () => {
+    const readWorkspaceFile = vi.fn(async () => ({ data: "YWJj" }));
+    const api = createManagementApi({ ...baseDeps(), readWorkspaceFile });
     const { status, json } = await call(api, "GET", "/conversations/c1/files?path=/workspace/uploads/cat.png");
     expect(status).toBe(200);
     expect((json as any).data).toBe("YWJj");
-    expect(readSandboxFile).toHaveBeenCalledWith("c1", "/workspace/uploads/cat.png");
+    expect(readWorkspaceFile).toHaveBeenCalledWith("c1", "/workspace/uploads/cat.png");
   });
 
   it("GET /conversations/:id/files refuses a path outside /workspace and 404s a reader error", async () => {
-    const readSandboxFile = vi.fn(async () => ({ error: "no such file" }));
-    const api = createManagementApi({ ...baseDeps(), readSandboxFile });
+    const readWorkspaceFile = vi.fn(async () => ({ error: "no such file" }));
+    const api = createManagementApi({ ...baseDeps(), readWorkspaceFile });
     expect((await call(api, "GET", "/conversations/c1/files?path=/etc/passwd")).status).toBe(400);
     expect((await call(api, "GET", "/conversations/c1/files?path=/workspace/nope.png")).status).toBe(404);
-    expect(readSandboxFile).toHaveBeenCalledTimes(1);
+    expect(readWorkspaceFile).toHaveBeenCalledTimes(1);
   });
 
-  it("GET /conversations/:id/files 501s when no reader is wired (fake sandbox)", async () => {
+  it("GET /conversations/:id/files 501s when no reader is wired (fake workspace)", async () => {
     const api = createManagementApi(baseDeps());
     const { status } = await call(api, "GET", "/conversations/c1/files?path=/workspace/x.png");
     expect(status).toBe(501);
@@ -1234,16 +1234,16 @@ describe("management API", () => {
     expect(json).toEqual({ ready: false, status: "running" });
   });
 
-  it("GET /ready uses the sandboxReady probe when there are no web services (fake sandbox)", async () => {
+  it("GET /ready uses the workspaceReady probe when there are no web services (fake workspace)", async () => {
     const api = createManagementApi({
       sessions: fakeSessions(), store: fakeStore([]), server: stubServer,
-      answerInterrupt: async () => ({ ok: true }), sandboxReady: async () => true,
+      answerInterrupt: async () => ({ ok: true }), workspaceReady: async () => true,
     });
     const { json } = await call(api, "GET", "/conversations/c1/ready");
     expect(json).toEqual({ ready: true, status: "running" });
   });
 
-  it("GET /ready reports ready:false with neither web services nor a sandboxReady probe", async () => {
+  it("GET /ready reports ready:false with neither web services nor a workspaceReady probe", async () => {
     const api = createManagementApi({
       sessions: fakeSessions(), store: fakeStore([]), server: stubServer,
       answerInterrupt: async () => ({ ok: true }),
@@ -1373,7 +1373,7 @@ describe("management API", () => {
       const sessions = {
         ...fakeSessions(),
         get: (id: string) => map.get(id),
-        getBySandboxKey: vi.fn(async (h: string) =>
+        getByWorkspaceKey: vi.fn(async (h: string) =>
           [...map.values()].find((cc) => shortIdOf(cc.threadId) === h),
         ),
         revive: vi.fn(async (id: string) => {
@@ -1457,7 +1457,7 @@ describe("management API", () => {
       const sessions = {
         ...fakeSessions(),
         get: (id: string) => (id === UUID ? c : undefined),
-        getBySandboxKey: vi.fn(async (h: string) => (h === SHORT ? c : undefined)),
+        getByWorkspaceKey: vi.fn(async (h: string) => (h === SHORT ? c : undefined)),
       } as unknown as SessionManager;
       const store = fakeStore(events);
       const appended: AguiEvent[] = [];
@@ -1631,7 +1631,7 @@ describe("management API", () => {
   });
 
   describe("fetchPendingApprovals (revive re-raise query — the short-id id-space)", () => {
-    // The broker keys requests by the sandbox short-id, not the thread UUID.
+    // The broker keys requests by the workspace short-id, not the thread UUID.
     const UUID = "5e1949ce-c98c-4c52-bb43-afe923b040ce";
     const SHORT = shortId(UUID); // what the broker actually keys on
     const PATH = "/aws/aws/pending";
@@ -1708,7 +1708,7 @@ describe("management API", () => {
     });
 
     it("byKeys finds requests a contrib stored under the full conversation id, once each", async () => {
-      // handoff and commits key by the conversation id, aws by the sandbox key.
+      // handoff and commits key by the conversation id, aws by the workspace key.
       const fetchFn = mockFetch({
         [SHORT]: [{ request_id: "aws-1" }],
         [UUID]: [{ request_id: "handoff-1" }, { request_id: "aws-1" }],
@@ -2295,7 +2295,7 @@ describe("management API", () => {
       expect(res.status).toBe(503);
     });
 
-    it("forwards a conversation call to <brokerPrefix>/conversation/<sandboxKey>/<rest>", async () => {
+    it("forwards a conversation call to <brokerPrefix>/conversation/<workspaceKey>/<rest>", async () => {
       const { api, seen } = mk({ reply: { items: [] } });
       const res = await call(api, "GET", "/conversations/c1/contrib-api/echo/list?x=1", undefined, { "x-auth-user": "alice" });
       expect(res).toEqual({ status: 200, json: { items: [] } });
@@ -2560,7 +2560,7 @@ describe("sessions routes (children a pod service such as VS Code drives)", () =
     expect(spawn).not.toHaveBeenCalled();
   });
 
-  it("refuses a session while the parent's sandbox is not running", async () => {
+  it("refuses a session while the parent's workspace is not running", async () => {
     const { api, sessions, spawn } = setup();
     Object.assign(sessions.get("c1")!, { status: "suspended" });
     expect((await call(api, "POST", "/conversations/c1/sessions", {})).status).toBe(409);

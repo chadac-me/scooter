@@ -155,7 +155,7 @@ let
         example = "identity";
         description = ''
           The sidebar heading the tab sits under: `appearance` (Appearance), `sandbox`
-          (Sandbox Customization), `identity` (Identity) or `integrations` (Integrations).
+          (Workspace Customization), `identity` (Identity) or `integrations` (Integrations).
           Set exactly one of `section` and `parent`.
         '';
       };
@@ -876,18 +876,18 @@ in
       };
     };
 
-    sandbox = mkOption {
+    workspace = mkOption {
       default = { };
-      description = "What this contrib adds to the agent's sandbox image.";
+      description = "What this contrib adds to the agent's workspace image.";
       type = types.submodule {
         options.module = mkOption {
           type = types.nullOr types.path;
           default = null;
-          example = literalExpression "./sandbox.nix";
+          example = literalExpression "./workspace.nix";
           description = ''
-            A NixOS module layered into the sandbox image — packages, systemd units,
+            A NixOS module layered into the workspace image — packages, systemd units,
             activation, anything NixOS offers. `null` means this contrib adds nothing
-            to the sandbox.
+            to the workspace.
 
             Must sit directly in `src`. The in-pod re-converge rebuilds the system
             from a vendored copy of the repo, so the module and everything it refers
@@ -1132,7 +1132,7 @@ in
       description = ''
         Skill DIRECTORIES this contrib adds to the platform's `skillDirs`
         (modules/skills) when it is enabled. Same shape as `skillDirs.<name>`;
-        see there for how a directory reaches the agent and the sandbox.
+        see there for how a directory reaches the agent and the workspace.
       '';
       type = types.attrsOf (types.submodule ../modules/skills/dir.nix);
     };
@@ -1214,7 +1214,7 @@ in
             example = "http://billing.tools.svc.cluster.local:8080";
             description = ''
               The API's base URL. An `https://` host is also intercepted by the forge proxy, so
-              its own URL works in the sandbox; a plain `http://` one (a Service in the cluster,
+              its own URL works in the workspace; a plain `http://` one (a Service in the cluster,
               say) is reached only as `agent-broker <name>/…`. Empty leaves the provider off.
             '';
           };
@@ -1286,4 +1286,15 @@ in
       };
     };
   };
+
+  # TODO(remove next release): the old name of `workspace`.
+  options.sandbox = mkOption {
+    type = types.nullOr types.attrs;
+    default = null;
+    visible = false;
+    description = "Renamed to `workspace`.";
+  };
+  config.workspace = lib.mkIf (config.sandbox != null) (lib.warn
+    "contribs.${name}.sandbox is renamed to contribs.${name}.workspace; the old name goes in the next release."
+    config.sandbox);
 }

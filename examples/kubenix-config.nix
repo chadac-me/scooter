@@ -8,11 +8,11 @@
 {
   # No platform.nix import: evalPlatform supplies it.
 
-  kubenix.project = "agent-sandbox";
+  kubenix.project = "scooter";
   kubernetes.version = "1.31";
 
   scooter = {
-    namespace = "agent-sandbox";
+    namespace = "scooter";
 
     # The HS256 key for conversation tokens, created out-of-band with
     # `kubectl create secret generic agent-conv-token-secret --from-literal=secret=$(openssl rand -hex 32)`.
@@ -34,12 +34,12 @@
     # The dummy agent lets this example render without cloud config.
     fakeAgent = true;
 
-    # Required by the default user-namespaced sandbox: a cgroup-delegating runtime.
-    sandboxRuntimeClass = "crun";
+    # Required by the default user-namespaced workspace: a cgroup-delegating runtime.
+    workspace.runtimeClass = "crun";
 
-    # The scheduler reserves the full request per sandbox, so size this down on
+    # The scheduler reserves the full request per workspace, so size this down on
     # small clusters.
-    sandboxResources = {
+    workspace.resources = {
       requests = { cpu = "2"; memory = "4Gi"; };
       limits = { cpu = "2"; memory = "4Gi"; };
     };
@@ -85,7 +85,7 @@
       mcp.enable = true;
     };
 
-    # Config files mounted byte-for-byte as a flat dir at /etc/agent-sandbox/config.
+    # Config files mounted byte-for-byte as a flat dir at /etc/scooter/config.
     deployTools.configFiles = {
       "nix.conf" = ''
         extra-substituters = http://atticd.nix-cache.svc.cluster.local:8080/itops
@@ -147,9 +147,9 @@
       goldenExpr = "nixpkgs#awscli2 nixpkgs#nodejs";
     };
 
-    # The sandbox size menu: the only shapes the UI offers and the agent may
+    # The workspace size menu: the only shapes the UI offers and the agent may
     # request, each rendered with requests == limits.
-    sandboxSizes = {
+    workspace.sizes = {
       small = { cpu = "1"; memory = "2Gi"; hint = "A single service, small repos."; };
       # Exactly one preset carries `default = true`.
       medium = { cpu = "2"; memory = "4Gi"; hint = "Builds and test suites."; default = true; };
@@ -159,7 +159,7 @@
     };
     # The extended resource a preset's `gpu` requests. CDI-based device plugins
     # advertise other names (e.g. "nvidia.com/gpu-all").
-    sandboxGpuResource = "nvidia.com/gpu";
+    workspace.gpuResource = "nvidia.com/gpu";
 
     # `replicas` is the agent-host floor the controller scales above, and
     # retentionMaxAgeMs = 0 disables auto-reaping.
@@ -168,7 +168,7 @@
     # Spread and a PDB keep these up through drains.
     availability.maxUnavailable = 1;
     idleSuspendMs = 30 * 60 * 1000;
-    sandboxUpdatePolicy = "deferred";
+    workspace.updatePolicy = "deferred";
     retentionMaxAgeMs = 0;
 
     # Cron tasks that prompt a conversation; SA tokens authenticate both ways.
@@ -196,7 +196,7 @@
     # with the PVC retained as it requires, so the render check exercises it.
     eventBackfill.enable = true;
     conversationController.historyMirror.retainForMigration = true;
-    # Sandbox self-access (VS Code continuing its own conversation), so the render check covers it.
+    # Workspace self-access (VS Code continuing its own conversation), so the render check covers it.
     conversationController.selfAccess.enable = true;
     # Sandbox isolation is on by default; `enable = false` hands it to your own policies.
     networkPolicy.enable = true;
@@ -282,7 +282,7 @@
     spinnaker.enable = true;
     # Per-user commit identity: a Settings tab, filled in once by an agent if empty.
     commits.enable = true;
-    # Per-user SSH key: a broker-backed ssh-agent in each sandbox, a Settings tab.
+    # Per-user SSH key: a broker-backed ssh-agent in each workspace, a Settings tab.
     ssh.enable = true;
     # Coachmarks: the agent points at a part of the app.
     tour.enable = true;
@@ -292,9 +292,9 @@
     settings.enable = true;
     # Personal API keys: a Settings tab and a webhooks endpoint.
     apikeys.enable = true;
-    # Per-user skill sources, installed into each sandbox; a Settings tab.
+    # Per-user skill sources, installed into each workspace; a Settings tab.
     skills.enable = true;
-    # Per-user MCP servers, started in each sandbox; a Settings tab.
+    # Per-user MCP servers, started in each workspace; a Settings tab.
     mcpservers.enable = true;
     # Kanban boards: a folder shown as a board, its conversations as cards.
     kanban.enable = true;
@@ -331,7 +331,7 @@
     };
 
     # Google Cloud: the forge proxy injects a service-account token into calls to
-    # *.googleapis.com, so gcloud and terraform in the sandbox need no credential.
+    # *.googleapis.com, so gcloud and terraform in the workspace need no credential.
     gcp = {
       serviceAccountSecret.name = "gcp-service-account";
       project = "my-project";
