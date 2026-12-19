@@ -965,8 +965,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   // refreshSandbox throttle: conversation -> last cluster read.
   const REFRESH_SANDBOX_MS = 5_000;
   const lastSandboxRefresh = new Map<SessionId, number>();
-  // Cancel and drop every bridge this pod has for `id`.
-  const stopLocalRun = async (id: SessionId, why: string): Promise<void> => {
+  // Conversations a failed append already re-queued; cleared by the next durable run terminal.
+  const appendRequeued = new Set<SessionId>();
+  // Cancel and drop every bridge this pod has for `id`; `requeue` recovers its prompts.
+  const stopLocalRun = async (id: SessionId, why: string, opts?: { requeue?: boolean }): Promise<void> => {
     // An in-flight revive would rebuild the bridge after teardown.
     await reviving.get(id)?.catch(() => {});
     const entry = entries.get(id);
@@ -986,6 +988,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       running: qs.some((q) => q?.running),
       queued: qs.reduce((n, q) => n + (q?.queued ?? 0), 0),
     });
+    // Before cancel(), which ends the run and releases its in-flight prompt unsent.
+    const held = opts?.requeue ? [...bridges].flatMap((b) => b.drainQueue?.() ?? []) : [];
     for (const bridge of bridges) {
       doomed.add(bridge);
       // cancel() kills sandbox execs; stop() alone leaves them running.
@@ -996,13 +1000,56 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         log.warn("bridge stop of a fenced run failed", { conversation_id: id, error: formatError(err) }),
       );
     }
+    if (opts?.requeue) await recoverStoppedRun(id, held);
+  };
+  /** Settle a run a failed append stopped: close it and re-run its prompts once (#1581). */
+  const recoverStoppedRun = async (id: SessionId, held: NonNullable<ConversationMeta["pendingQueue"]>): Promise<void> => {
+    // The new owner's dangling-run reconcile resumes the open run.
+    if (await hostedElsewhere(id)) {
+      log.warn("a failed append stopped a run another pod now hosts; leaving it to that pod", {
+        conversation_id: id,
+        prompts: held.length,
+      });
+      return;
+    }
+    // Clears the row's run_started_at; the stopped bridge's own terminal was never logged.
+    const open = danglingRunInfo(await runMarkers(id));
+    if (open) {
+      await store
+        .appendEvent(id, { type: "RUN_FINISHED", threadId: open.threadId as never, runId: open.runId as never, interrupted: true, ts: Date.now() })
+        .catch((err: unknown) => log.warn("closing a run a failed append stopped failed", { conversation_id: id, error: formatError(err) }));
+    }
+    const entry = entries.get(id);
+    if (!entry || held.length === 0) return;
+    if (appendRequeued.has(id)) {
+      // The next revive replays them.
+      log.error("a failed append stopped a re-queued run again; keeping its prompts for the next message", {
+        conversation_id: id,
+        prompts: held.length,
+      });
+      entry.pendingQueue = [...(entry.pendingQueue ?? []), ...held];
+      await saveMeta(entry);
+      return;
+    }
+    appendRequeued.add(id);
+    log.warn("re-queueing the prompts of a run a failed append stopped", { conversation_id: id, prompts: held.length });
+    const bridge = await bridgeFor(entry);
+    for (const item of held) {
+      // Not through requeuePending: its dedupe would skip a message logged before the failure.
+      void bridge
+        ?.prompt(
+          { threadId: entry.threadId, text: item.text, source: item.source, sender: item.sender, humanInitiated: item.humanInitiated },
+          item.priority ? { priority: item.priority } : undefined,
+        )
+        .catch((err: unknown) => log.errorWith("re-queued message failed", err, { conversation_id: id }));
+    }
   };
   // A failed write means this pod is not the writer.
-  const killUnwritable = (id: SessionId, bridge: SessionBridge, why: string) => {
+  const killUnwritable = (id: SessionId, bridge: SessionBridge, why: string, opts?: { requeue?: boolean }) => {
     if (doomed.has(bridge)) return;
     doomed.add(bridge);
     // Caught: an unhandled rejection would kill the process.
-    stopLocalRun(id, why).catch((err: unknown) =>
+    stopLocalRun(id, why, opts).catch((err: unknown) =>
       log.warn("stopping a fenced run failed", { conversation_id: id, error: formatError(err) }),
     );
   };
@@ -1046,7 +1093,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         return;
       }
       // An unpersisted run must not keep acting unseen.
-      store.appendEvent(e.id, event).catch(() => killUnwritable(e.id, bridge, "durable append failed"));
+      store.appendEvent(e.id, event).then(
+        () => {
+          if (event.type === "RUN_FINISHED" || event.type === "RUN_ERROR") appendRequeued.delete(e.id);
+        },
+        () => killUnwritable(e.id, bridge, "durable append failed", { requeue: true }),
+      );
     });
   };
 
