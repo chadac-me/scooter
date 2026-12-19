@@ -1,9 +1,17 @@
 # scooter.images.<name>: one ref per image, for every render.
-{ config, lib, ... }:
+{ config, options, lib, ... }:
 
 let
   inherit (lib) mkOption types literalExpression;
   cfg = config.scooter;
+
+  # TODO(remove next release): renamed images, old name -> new name.
+  renamedImages = { agent-sandbox-os = "agent-workspace-os"; agent-sandbox-ui = "agent-ui"; };
+  # Definitions made under an old image name.
+  oldImageDefs = old: lib.concatMap
+    (d: lib.optional (builtins.isAttrs d.value && d.value ? ${old}) d.value.${old})
+    options.scooter.images.definitionsWithLocations;
+  usedOldNames = lib.filter (old: oldImageDefs old != [ ]) (lib.attrNames renamedImages);
 
   imageModule = { name, config, ... }: {
     options = {
@@ -67,7 +75,7 @@ in
     # submoduleWith, so an image can add its own options via imports.
     type = types.attrsOf (types.submoduleWith { modules = [ imageModule ]; });
     description = ''
-      Images by canonical name (agent-host, agent-sandbox-os, ...). Each carries
+      Images by canonical name (agent-host, agent-workspace-os, ...). Each carries
       a `ref` for manifests, a `package` for builds and a `path` for side-loads.
     '';
   };
@@ -83,4 +91,10 @@ in
     # dep, so reading a tag would realise every image.
     builtins.unsafeDiscardStringContext
       (builtins.substring 0 12 (builtins.baseNameOf img.outPath));
+
+  # TODO(remove next release): forwards each old image name to its new one.
+  config.scooter.images = lib.mapAttrs' (old: new: lib.nameValuePair new (lib.mkMerge (oldImageDefs old))) renamedImages;
+  config.warnings = map
+    (old: "scooter.images.${old} is renamed to scooter.images.${renamedImages.${old}}; the old name goes in the next release.")
+    usedOldNames;
 }

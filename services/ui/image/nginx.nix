@@ -119,7 +119,7 @@ let
         # Personal-hooks listing and enable toggle for the Settings page.
         location /user-hooks    { proxy_pass ''${AGENT_HOST_PROXY}; proxy_set_header Host $host; proxy_set_header Connection ""; }
         # The deployment's sandbox size presets, for the size picker.
-        location /sandbox-sizes { proxy_pass ''${AGENT_HOST_PROXY}; proxy_set_header Host $host; proxy_set_header Connection ""; }
+        location /workspace-sizes { proxy_pass ''${AGENT_HOST_PROXY}; proxy_set_header Host $host; proxy_set_header Connection ""; }
         # Pending approvals across conversations, for the Needs attention page.
         location /approval-inbox { proxy_pass ''${AGENT_HOST_PROXY}; proxy_set_header Host $host; proxy_set_header Connection ""; }
         # The theme list and the caller's theme choice.
@@ -221,7 +221,7 @@ let
     export SHUTDOWN_TIMEOUT
     # Who may frame /chat/<id>: its own sandbox origin, or the UI's own without a sandbox
     # domain. $chat_label is nginx's capture of the id's first 8 hex characters.
-    sandbox_domain="''${SANDBOX_DOMAIN:-}"
+    sandbox_domain="''${WORKSPACE_DOMAIN:-}"
     sandbox_domain="''${sandbox_domain%.}"
     if [ -n "$sandbox_domain" ]; then
       CHAT_FRAME_ANCESTORS="''${SANDBOX_SCHEME:-https}://\$chat_label.$sandbox_domain"

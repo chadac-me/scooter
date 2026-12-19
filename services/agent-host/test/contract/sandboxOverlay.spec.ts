@@ -20,13 +20,13 @@ import {
 type Obj = Record<string, any>;
 
 const manifest = (overlay?: Obj): Obj =>
-  sandboxManifest("c1", "conv-c1", "sandbox-c1", "img:latest", "agent-sandbox", "agent-broker", "10Gi", false, {
+  sandboxManifest("c1", "conv-c1", "sandbox-c1", "img:latest", "scooter", "agent-broker", "10Gi", false, {
     extraEnv: [{ name: "CONVERSATION_ID", value: "c1" }],
     ...(overlay ? { overlay } : {}),
   }) as Obj;
 
 const confinedManifest = (overlay?: Obj): Obj =>
-  sandboxManifest("c1", "conv-c1", "sandbox-c1", "img:latest", "agent-sandbox", "agent-broker", "10Gi", true, {
+  sandboxManifest("c1", "conv-c1", "sandbox-c1", "img:latest", "scooter", "agent-broker", "10Gi", true, {
     sandboxRuntimeClass: "crun",
     userNamespace: true,
     ...(overlay ? { overlay } : {}),
@@ -336,8 +336,8 @@ describe("sandboxManifest(overlay) — rejects additions that escape confinement
         containers: [
           {
             name: "sandbox",
-            env: [{ name: "AWS_ACCOUNTS_FILE", value: "/etc/agent-sandbox/aws/accounts.json" }],
-            volumeMounts: [{ name: "aws-accounts", mountPath: "/etc/agent-sandbox/aws", readOnly: true }],
+            env: [{ name: "AWS_ACCOUNTS_FILE", value: "/etc/scooter/aws/accounts.json" }],
+            volumeMounts: [{ name: "aws-accounts", mountPath: "/etc/scooter/aws", readOnly: true }],
           },
         ],
         volumes: [{ name: "aws-accounts", configMap: { name: "agent-broker-aws-accounts" } }],
