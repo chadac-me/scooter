@@ -34,14 +34,14 @@ import {
   type TitleToolsWiring,
 } from "./titleTools.js";
 import {
-  handleShowSandboxResources,
-  handleSetSandboxResources,
-  handleRestartSandbox,
-  handleStopSandbox,
-  handleWaitForSandbox,
-  WAIT_FOR_SANDBOX_DEFAULT_SECONDS,
-  WAIT_FOR_SANDBOX_MAX_SECONDS,
-  type SandboxResourceToolsWiring,
+  handleShowWorkspaceResources,
+  handleSetWorkspaceResources,
+  handleRestartWorkspace,
+  handleStopWorkspace,
+  handleWaitForWorkspace,
+  WAIT_FOR_WORKSPACE_DEFAULT_SECONDS,
+  WAIT_FOR_WORKSPACE_MAX_SECONDS,
+  type WorkspaceResourceToolsWiring,
 } from "./resourceTools.js";
 import { handleViewImage, IMAGE_MAX_BYTES, type ImageToolsWiring } from "./imageTools.js";
 import { handleShowVideo, type VideoToolsWiring } from "./videoTools.js";
@@ -51,7 +51,7 @@ import { oomKillNote } from "../exec/oomKills.js";
 
 const log = logger("mcp-endpoint");
 
-/** stop_sandbox / restart_sandbox override of the web-service in-use guard. */
+/** stop_workspace / restart_workspace override of the web-service in-use guard. */
 const FORCE_SCHEMA = z
   .boolean()
   .optional()
@@ -159,7 +159,7 @@ export async function buildServer(
   agentTools?: AgentToolsWiring,
   jobs?: JobManager,
   models?: ModelToolsWiring,
-  resources?: SandboxResourceToolsWiring,
+  resources?: WorkspaceResourceToolsWiring,
   scheduler?: SchedulerToolsWiring,
   subagents?: SubagentManager,
   titles?: TitleToolsWiring,
@@ -196,7 +196,7 @@ export async function buildServer(
         title: "Show this conversation's status",
         description:
           "Show THIS conversation's id, title, owner, visibility (shared or private), whether the " +
-          "sandbox acts as the owner and, if not, which authors taint it, model, sandbox state and " +
+          "workspace acts as the owner and, if not, which authors taint it, model, workspace state and " +
           "size, age and last activity. Check it before relying on the owner's credentials (SSH " +
           "key, commit identity, forge tokens).",
         inputSchema: {},
@@ -210,7 +210,7 @@ export async function buildServer(
         title: "Make this conversation private",
         description:
           "Ask the owner to make THIS conversation private, so only they can see or prompt it and the " +
-          "sandbox acts as them (their SSH key, their commit identity, forge tokens). Puts an approval " +
+          "workspace acts as them (their SSH key, their commit identity, forge tokens). Puts an approval " +
           "card in the conversation with your reason; you get a message with the answer. One-way: only " +
           "the owner can make it shared again, from the UI. Call it when the task needs the owner's own " +
           "credentials and the conversation is shared, instead of asking in chat.",
@@ -247,7 +247,7 @@ export async function buildServer(
           title: "Ask the owner to clear this conversation's taint",
           description:
             "Ask the owner to vouch for the text other people wrote in THIS private conversation, so " +
-            "the sandbox acts as them again (SSH key, commit identity, forge tokens). Puts an approval " +
+            "the workspace acts as them again (SSH key, commit identity, forge tokens). Puts an approval " +
             "card in the conversation listing those authors and your reason; you get a message with " +
             "the answer. Only the owner can clear it. Use it when a task needs their credentials and " +
             "conversation_status or the broker says the conversation is tainted, instead of asking in chat.",
@@ -266,7 +266,7 @@ export async function buildServer(
       {
         title: "Run a command in the background",
         description:
-          "Start a long-running shell command (a build, a test suite) DETACHED in your sandbox and keep " +
+          "Start a long-running shell command (a build, a test suite) DETACHED in your workspace and keep " +
           "working — it does NOT block this turn. Returns a job id; poll it with check_background (you'll also " +
           "be told automatically when it finishes), or stop it with kill_background. Output is captured to a log " +
           "in the pod. Use this instead of a normal shell tool call for anything that takes more than a few seconds.",
@@ -318,7 +318,7 @@ export async function buildServer(
       {
         title: "Spawn a subagent",
         description:
-          "Delegate a task to a SUBAGENT — a second agent that shares THIS conversation's sandbox (same " +
+          "Delegate a task to a SUBAGENT — a second agent that shares THIS conversation's workspace (same " +
           "/workspace files + credentials) and works in the BACKGROUND without blocking your turn. Returns a " +
           "subagent id. IMPORTANT: after spawning, END YOUR TURN (or do other work) — you'll be nudged " +
           "AUTOMATICALLY with the subagent's result the moment it finishes. Do NOT sit in a check_subagent " +
@@ -447,23 +447,23 @@ export async function buildServer(
   // Sandbox right-sizing records a new size on the broker, applied on the next sandbox restart.
   if (resources) {
     server.registerTool(
-      "show_sandbox_resources",
+      "show_workspace_resources",
       {
-        title: "Show your sandbox resources",
+        title: "Show your workspace resources",
         description:
-          "Show your sandbox's current cpu / memory / gpu (requests and limits). Use this before " +
-          "set_sandbox_resources to see what you have.",
+          "Show your workspace's current cpu / memory / gpu (requests and limits). Use this before " +
+          "set_workspace_resources to see what you have.",
         inputSchema: {},
       },
-      async () => handleShowSandboxResources(resources, conversationId) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
+      async () => handleShowWorkspaceResources(resources, conversationId) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
     );
     server.registerTool(
-      "set_sandbox_resources",
+      "set_workspace_resources",
       {
-        title: "Resize your sandbox",
+        title: "Resize your workspace",
         description:
-          "Change the cpu / memory / gpu YOUR sandbox runs with. The new size is RECORDED and takes effect on the " +
-          "NEXT sandbox restart — it does NOT restart the running pod, so nothing in flight is interrupted. " +
+          "Change the cpu / memory / gpu YOUR workspace runs with. The new size is RECORDED and takes effect on the " +
+          "NEXT workspace restart — it does NOT restart the running pod, so nothing in flight is interrupted. " +
           "Scale up for a heavy build/large model; scale down when idle. Accepts EITHER a named preset (size: " +
           "\"tiny\"/\"small\"/\"medium\"/\"large\") OR raw resources (cpu/memory/gpu fields). Omit all fields to " +
           "keep current. Quantities are k8s-style (cpu \"500m\"/\"2\", memory \"1Gi\"/\"512Mi\", gpu a whole number).",
@@ -477,38 +477,38 @@ export async function buildServer(
           limitGpu: z.number().int().nonnegative().optional().describe("whole GPUs to limit (ignored if size is set)."),
         },
       },
-      async (args) => handleSetSandboxResources(resources, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
+      async (args) => handleSetWorkspaceResources(resources, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
     );
-    if (resources.restartSandbox) {
+    if (resources.restartWorkspace) {
       server.registerTool(
-        "restart_sandbox",
+        "restart_workspace",
         {
-          title: "Restart your sandbox",
+          title: "Restart your workspace",
           description:
-            "Restart YOUR sandbox pod onto the deployment's current image and your recorded size " +
-            "(set_sandbox_resources), and wait until it is back. Your turn continues. /workspace, installed " +
+            "Restart YOUR workspace pod onto the deployment's current image and your recorded size " +
+            "(set_workspace_resources), and wait until it is back. Your turn continues. /workspace, installed " +
             "modules and /nix/store builds persist; running processes, background jobs and web services STOP " +
-            "and must be restarted. Save state first. Refused while another conversation's run is using the sandbox, " +
+            "and must be restarted. Save state first. Refused while another conversation's run is using the workspace, " +
             "or while the user is using one of its web services (Files, notebook, VS Code, terminal) unless you pass force.",
           inputSchema: { force: FORCE_SCHEMA },
         },
-        async (args) => handleRestartSandbox(resources, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
+        async (args) => handleRestartWorkspace(resources, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
       );
     }
-    if (resources.stopSandbox) {
+    if (resources.stopWorkspace) {
       server.registerTool(
-        "stop_sandbox",
+        "stop_workspace",
         {
-          title: "Stop your sandbox",
+          title: "Stop your workspace",
           description:
-            "Stop YOUR sandbox pod now to free its node capacity, instead of waiting for the idle timeout. Call it " +
-            "as your LAST action when you are finished: any later sandbox tool call starts the pod again (one pod " +
+            "Stop YOUR workspace pod now to free its node capacity, instead of waiting for the idle timeout. Call it " +
+            "as your LAST action when you are finished: any later workspace tool call starts the pod again (one pod " +
             "boot). /workspace persists; running processes, background jobs and web services stop. Returns any " +
-            "pending update or size change, which applies when the sandbox next starts. Refused while the user is " +
+            "pending update or size change, which applies when the workspace next starts. Refused while the user is " +
             "using one of its web services (Files, notebook, VS Code, terminal); then just end your turn.",
           inputSchema: { force: FORCE_SCHEMA },
         },
-        async (args) => handleStopSandbox(resources, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
+        async (args) => handleStopWorkspace(resources, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
       );
     }
     if (resources.workspace) {
@@ -518,8 +518,8 @@ export async function buildServer(
         {
           title: "Grow your /workspace volume",
           description:
-            "Grow YOUR /workspace volume NOW, while the sandbox runs (no restart). Use it before a big clone, " +
-            "build cache or dataset would fill the disk; show_sandbox_resources shows the size and limits. " +
+            "Grow YOUR /workspace volume NOW, while the workspace runs (no restart). Use it before a big clone, " +
+            "build cache or dataset would fill the disk; show_workspace_resources shows the size and limits. " +
             "Volumes only grow, never shrink, and the cloud allows one change per volume every 6 hours, so ask " +
             "for real headroom in one go (e.g. double). Above the deployment's soft limit it puts an approval " +
             "card in front of the owner instead, and you get a message with the answer.",
@@ -531,28 +531,28 @@ export async function buildServer(
         async (args) => handleExpandWorkspace(ws, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
       );
     }
-    if (resources.waitForSandbox) {
+    if (resources.waitForWorkspace) {
       server.registerTool(
-        "wait_for_sandbox",
+        "wait_for_workspace",
         {
-          title: "Wait for your sandbox to start",
+          title: "Wait for your workspace to start",
           description:
-            "Wait until YOUR sandbox pod is Ready, or the timeout passes, and say why if it isn't. Your turn can start " +
+            "Wait until YOUR workspace pod is Ready, or the timeout passes, and say why if it isn't. Your turn can start " +
             "before the pod is up (e.g. while it waits for node CPU): think and use tools that don't run in the " +
-            "sandbox meanwhile, then call this before sandbox work instead of retrying commands that time out. " +
+            "workspace meanwhile, then call this before workspace work instead of retrying commands that time out. " +
             "Returns at once when the pod is already Ready.",
           inputSchema: {
             timeout_seconds: z
               .number()
               .int()
               .positive()
-              .max(WAIT_FOR_SANDBOX_MAX_SECONDS)
+              .max(WAIT_FOR_WORKSPACE_MAX_SECONDS)
               .optional()
-              .describe(`How long to wait (default ${WAIT_FOR_SANDBOX_DEFAULT_SECONDS}, max ${WAIT_FOR_SANDBOX_MAX_SECONDS}).`),
+              .describe(`How long to wait (default ${WAIT_FOR_WORKSPACE_DEFAULT_SECONDS}, max ${WAIT_FOR_WORKSPACE_MAX_SECONDS}).`),
           },
         },
         async (args) =>
-          handleWaitForSandbox(resources, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
+          handleWaitForWorkspace(resources, conversationId, args) as Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }>,
       );
     }
   }
@@ -560,11 +560,11 @@ export async function buildServer(
     server.registerTool(
       "view_image",
       {
-        title: "View an image in your sandbox",
+        title: "View an image in your workspace",
         description:
-          "Look at an image file in YOUR sandbox (a screenshot you took, a rendered chart, a downloaded PNG) and " +
+          "Look at an image file in YOUR workspace (a screenshot you took, a rendered chart, a downloaded PNG) and " +
           `return it as an image you can see. Supports .png, .jpg, .jpeg, .gif and .webp up to ${IMAGE_MAX_BYTES / 1024 / 1024} MB.`,
-        inputSchema: { path: z.string().describe("Path to the image in the sandbox; relative paths resolve under /workspace.") },
+        inputSchema: { path: z.string().describe("Path to the image in the workspace; relative paths resolve under /workspace.") },
       },
       async (args) => handleViewImage(images, conversationId, args),
     );
@@ -573,12 +573,12 @@ export async function buildServer(
     server.registerTool(
       "show_video",
       {
-        title: "Show the user a video from your sandbox",
+        title: "Show the user a video from your workspace",
         description:
-          "Play a video file from YOUR sandbox (a screen recording, a rendered animation) inline in the chat for the " +
+          "Play a video file from YOUR workspace (a screen recording, a rendered animation) inline in the chat for the " +
           `user. You cannot watch it yourself. Supports .mp4, .m4v and .webm up to ${Math.floor(videos.maxBytes / 1024 / 1024)} MB; ` +
           "use H.264 or VP9 so every browser can play it.",
-        inputSchema: { path: z.string().describe("Path to the video in the sandbox; relative paths resolve under /workspace.") },
+        inputSchema: { path: z.string().describe("Path to the video in the workspace; relative paths resolve under /workspace.") },
       },
       async (args) => handleShowVideo(videos, conversationId, args),
     );
@@ -626,7 +626,7 @@ export function createMcpEndpoint(deps: {
   /** When provided and more than one model is offered, exposes list_models / switch_model. */
   models?: ModelToolsWiring;
   /** Exposes the sandbox resource, restart and stop tools. */
-  resources?: SandboxResourceToolsWiring;
+  resources?: WorkspaceResourceToolsWiring;
   /** When provided, exposes the scheduled-task tools. */
   scheduler?: SchedulerToolsWiring;
   /** When provided, exposes the subagent tools. */

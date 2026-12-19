@@ -6,7 +6,7 @@ There are two reasons to run images other than the ones on `ghcr.io/chadac-me/sc
   [Mirror them](#mirror-the-published-images): copy the published images into your
   registry, unchanged. No builds.
 - **You've changed what goes into the images**: your own
-  [contribs](../writing-a-contrib/index.md), extra packages in the sandbox image, a patch,
+  [contribs](../writing-a-contrib/index.md), extra packages in the workspace image, a patch,
   or a [different nixpkgs](published-images.md#the-deployment-repository).
   [Build your own](#build-your-own-images) from a fork.
 
@@ -29,11 +29,11 @@ With that prefix, the UI and broker images in the rendered manifests change like
 
 ```text
 # default
-ghcr.io/chadac-me/scooter/agent-sandbox-ui:zvyycww2x1gj
+ghcr.io/chadac-me/scooter/agent-ui:zvyycww2x1gj
 ghcr.io/chadac-me/scooter/agent-broker:3mb12pgj38v5
 
 # with the prefix above
-123456789012.dkr.ecr.us-east-1.amazonaws.com/scooter/agent-sandbox-ui:zvyycww2x1gj
+123456789012.dkr.ecr.us-east-1.amazonaws.com/scooter/agent-ui:zvyycww2x1gj
 123456789012.dkr.ecr.us-east-1.amazonaws.com/scooter/agent-broker:3mb12pgj38v5
 ```
 
@@ -101,13 +101,13 @@ let pullSecrets = [ { name = "regcred"; } ]; in
   ];
 
   # Every sandbox pod the agent-host creates at runtime.
-  scooter.deployTools.sandboxManifestOverlay.spec.podTemplate.spec.imagePullSecrets =
+  scooter.deployTools.workspaceManifestOverlay.spec.podTemplate.spec.imagePullSecrets =
     pullSecrets;
 }
 ```
 
 The first is plain kubenix: a default applied to every resource of that kind. The second is
-merged into each conversation's Sandbox when the agent-host creates it.
+merged into each conversation's `Sandbox` object when the agent-host creates it.
 
 **The warm store is the exception.** Its controller creates Jobs at runtime, and neither
 setting reaches them. One of those Jobs also pulls `busybox:1.36` from Docker Hub, which
@@ -191,12 +191,12 @@ while read -r name attr; do
   nix run ".#$attr.copyTo" -- "docker://$registry/$name:$tag"
 done <<'EOF'
 agent-host agent-host-image
-agent-sandbox-ui ui-image
+agent-ui ui-image
 agent-broker broker-image
 agent-scheduler scheduler-image
 agent-webhooks webhooks-image
 agent-db-migrator db-migrator-image
-agent-sandbox-os sandbox-os-image
+agent-workspace-os workspace-os-image
 byoc-controller byoc-controller-image
 conversation-controller conversation-controller-image
 conversation-router conversation-router-image

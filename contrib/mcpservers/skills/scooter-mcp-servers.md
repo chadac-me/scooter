@@ -2,8 +2,8 @@
 
 The user can list MCP servers in Settings → MCP servers: an **npm** package (run with
 `npx -y`), a **PyPI** package (run with `uv tool run`) or a **nixpkgs** attribute (run
-with `nix run`), each with optional arguments. Every sandbox of theirs starts them, and
-their tools reach you as `mcp__sandbox-<name>__<tool>` from the next message after one
+with `nix run`), each with optional arguments. Every workspace of theirs starts them, and
+their tools reach you as `mcp__workspace-<name>__<tool>` from the next message after one
 is running.
 
 - **Adding one.** Settings offers a curated catalog of common servers and a live
@@ -28,4 +28,4 @@ is running.
 - **Names.** A server declared in your environment (`mcpServers.<name>`) wins over one
   from Settings with the same name.
 - **No secrets yet.** There's no way to give these servers an API key. Don't ask the user
-  to paste one into the arguments, since you can read anything in the sandbox.
+  to paste one into the arguments, since you can read anything in the workspace.

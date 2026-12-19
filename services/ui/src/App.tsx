@@ -27,7 +27,7 @@ import { chatPath } from "./chatRoute.js";
 import { HeaderConversationTitle } from "./HeaderConversationTitle.js";
 import { mobileNav, useDrawer } from "./mobileNav.js";
 import { StartingPodLanding } from "./DeadPodLanding.js";
-import { useSandboxStatus } from "./SandboxPanel.js";
+import { useWorkspaceStatus } from "./WorkspacePanel.js";
 import { Thread } from "@/components/assistant-ui/thread";
 import { Button } from "@/components/ui/button";
 import { UpdateBanner } from "./UpdateBanner.js";
@@ -52,7 +52,7 @@ export function GuardedThread() {
 
 /** The conversation area is always the thread, even when the pod is asleep; the only other state is the spinner while a Sandbox-tab Start is in flight. */
 export function ConversationArea() {
-  const { starting } = useSandboxStatus();
+  const { starting } = useWorkspaceStatus();
   if (starting) return <StartingPodLanding />;
   return (
     <>
@@ -151,8 +151,8 @@ export function App() {
                   data-testid="mobile-panel-open"
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="Toggle sandbox & approvals panel"
-                  title="Sandbox & approvals"
+                  aria-label="Toggle workspace & approvals panel"
+                  title="Workspace & approvals"
                   aria-pressed={drawer === "panel"}
                   onClick={() => mobileNav.toggle("panel")}
                   className="text-muted-foreground desk:hidden"

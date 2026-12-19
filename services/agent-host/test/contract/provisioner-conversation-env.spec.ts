@@ -11,7 +11,7 @@ import { createK8sProvisioner } from "../../src/session/k8sProvisioner.js";
 
 type EnvVar = { name: string; value?: string };
 const THREAD = "5a515e73-860b-49ba-bc3f-6ff8d5fda5ff";
-const IMAGE = "sandbox-os:current";
+const IMAGE = "workspace-os:current";
 const ORIGINS = { domain: "sbx.example.com", scheme: "https" };
 const ORIGIN = "https://5a515e73.sbx.example.com";
 const URL_ENV = { name: "CONVERSATION_URL", value: `https://scooter.example.com/?thread=${THREAD}` };
@@ -39,13 +39,13 @@ function fakeKc(env: EnvVar[] | undefined, operatingMode = "Suspended") {
   return { kc: { makeApiClient: () => api as never } as never, patches };
 }
 
-const provisioner = (kc: never, sandboxOrigins: typeof ORIGINS | null = ORIGINS) =>
+const provisioner = (kc: never, workspaceOrigins: typeof ORIGINS | null = ORIGINS) =>
   createK8sProvisioner({
     namespace: "agent-manager",
-    sandboxImage: IMAGE,
+    workspaceImage: IMAGE,
     kubeConfig: kc,
     publicUrl: "https://scooter.example.com",
-    sandboxOrigins: sandboxOrigins ?? undefined,
+    workspaceOrigins: workspaceOrigins ?? undefined,
   });
 
 const ref = { name: "conv-5a515e73", namespace: "agent-manager" };

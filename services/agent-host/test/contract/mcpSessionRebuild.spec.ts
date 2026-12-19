@@ -1,7 +1,7 @@
 /**
  * The bridge rebuilds its agent session when the sandbox's MCP server set changes and
  * leaves it alone when it does not. Port auto-assignment in
- * modules/sandbox-os/mcp-servers.nix can hand a port to a different server on a
+ * modules/workspace-os/mcp-servers.nix can hand a port to a different server on a
  * `scooter-rebuild`, so the set is re-resolved per run and compared by fingerprint.
  */
 
@@ -11,7 +11,7 @@ import { createSessionBridge } from "../../src/bridge.js";
 import type { AcpProvider } from "../../src/acp/provider.js";
 import { createFakeAcpAgent } from "../fakes/fakeAcpAgent.js";
 import { createFakeSandboxApi } from "../fakes/fakeSandboxApi.js";
-import { createSandboxExecBackend } from "../../src/exec/sandboxExec.js";
+import { createWorkspaceExecBackend } from "../../src/exec/workspaceExec.js";
 import { acpClientFromTransport } from "../fakes/acpClientFromTransport.js";
 import type { OfferedMcpServer } from "../../src/agent/mcpServerRegistry.js";
 
@@ -24,13 +24,13 @@ const BRIDGE_CONFIG = {
 
 const server = (name: string, port: number): OfferedMcpServer => ({
   type: "http",
-  name: `sandbox-${name}`,
+  name: `workspace-${name}`,
   url: `http://127.0.0.1:${port}/mcp`,
   headers: [],
 });
 
 /** A provider whose clients record the mcpServers given at newSession, with a fresh fake agent per createClient so a rebuild is observable. */
-function recordingProvider(exec: ReturnType<typeof createSandboxExecBackend>) {
+function recordingProvider(exec: ReturnType<typeof createWorkspaceExecBackend>) {
   const sessions: OfferedMcpServer[][] = [];
   let clients = 0;
   const provider: AcpProvider = {
@@ -65,7 +65,7 @@ function recordingProvider(exec: ReturnType<typeof createSandboxExecBackend>) {
 
 describe("bridge — sandbox MCP servers change under a live conversation", () => {
   it("rebuilds the session when a server's port is reassigned", async () => {
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const rec = recordingProvider(exec);
     // The sandbox's set as the registry would resolve it; a rebuild moves it.
     let offered = [server("alpha", 9700)];
@@ -88,14 +88,14 @@ describe("bridge — sandbox MCP servers change under a live conversation", () =
 
     expect(rec.clients(), "a changed set must create a NEW client").toBe(2);
     expect(rec.sessions(), "and a second session").toHaveLength(2);
-    const alpha = rec.sessions()[1].find((s) => s.name === "sandbox-alpha");
+    const alpha = rec.sessions()[1].find((s) => s.name === "workspace-alpha");
     expect(alpha?.url, "alpha must be re-registered at its NEW port").toContain("9701");
 
     await bridge.stop();
   });
 
   it("does NOT rebuild when the set is unchanged", async () => {
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const rec = recordingProvider(exec);
     const offered = [server("alpha", 9700)];
 
@@ -118,7 +118,7 @@ describe("bridge — sandbox MCP servers change under a live conversation", () =
 
   it("keeps the current session when the resolver fails", async () => {
     // The pod may be asleep or exec may blip.
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const rec = recordingProvider(exec);
     let fail = false;
 
@@ -142,7 +142,7 @@ describe("bridge — sandbox MCP servers change under a live conversation", () =
   });
 
   it("leaves the static config path untouched when no resolver is configured", async () => {
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const rec = recordingProvider(exec);
 
     const bridge = createSessionBridge({
@@ -162,7 +162,7 @@ describe("bridge — sandbox MCP servers change under a live conversation", () =
 
   it("starts the session with the static set when the resolver fails on the FIRST run", async () => {
     // No session to keep yet; a blip must not fail the run.
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const rec = recordingProvider(exec);
 
     const bridge = createSessionBridge({
@@ -177,13 +177,13 @@ describe("bridge — sandbox MCP servers change under a live conversation", () =
     await bridge.prompt({ threadId: "t1", text: "one" });
 
     expect(rec.sessions()).toHaveLength(1);
-    expect(rec.sessions()[0].map((s) => s.name)).toEqual(["sandbox-static"]);
+    expect(rec.sessions()[0].map((s) => s.name)).toEqual(["workspace-static"]);
 
     await bridge.stop();
   });
 
   it("starts at once on a cold sandbox and picks its servers up on a later run", async () => {
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const rec = recordingProvider(exec);
     // A pod still starting: the resolve hangs until released.
     let release!: (s: OfferedMcpServer[]) => void;
@@ -200,7 +200,7 @@ describe("bridge — sandbox MCP servers change under a live conversation", () =
     });
 
     await bridge.prompt({ threadId: "t1", text: "one" });
-    expect(rec.sessions()[0].map((s) => s.name)).toEqual(["sandbox-static"]);
+    expect(rec.sessions()[0].map((s) => s.name)).toEqual(["workspace-static"]);
 
     await bridge.prompt({ threadId: "t1", text: "two" });
     expect(calls, "a slow resolve is shared, not stacked").toBe(1);
@@ -209,14 +209,14 @@ describe("bridge — sandbox MCP servers change under a live conversation", () =
     release([server("static", 1234), server("kubernetes", 9700)]);
     await bridge.prompt({ threadId: "t1", text: "three" });
     expect(rec.clients(), "the sandbox's servers rebuild the session").toBe(2);
-    expect(rec.sessions()[1].map((s) => s.name)).toEqual(["sandbox-static", "sandbox-kubernetes"]);
+    expect(rec.sessions()[1].map((s) => s.name)).toEqual(["workspace-static", "workspace-kubernetes"]);
 
     await bridge.stop();
   });
 
   it("does NOT rebuild a provider that brings its own MCP set", async () => {
     // A constant set has nothing to re-offer.
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const rec = recordingProvider(exec);
     const own = [{ type: "http" as const, name: "scooter-env", url: "tunnel://scooter-env", headers: [] }];
     const provider: AcpProvider = { ...rec.provider, mcpServersFor: () => own };
@@ -239,7 +239,7 @@ describe("bridge — sandbox MCP servers change under a live conversation", () =
 
   it("re-offers a BYO provider's set when the sandbox's servers change", async () => {
     // A server added by scooter-rebuild or Settings reaches a BYO session on the next message.
-    const exec = createSandboxExecBackend(createFakeSandboxApi());
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
     const rec = recordingProvider(exec);
     const provider: AcpProvider = {
       ...rec.provider,
@@ -262,7 +262,7 @@ describe("bridge — sandbox MCP servers change under a live conversation", () =
     offered = [server("fetch", 9780), server("jupyter", 9700)];
     await bridge.prompt({ threadId: "t1", text: "three" });
     expect(rec.clients(), "the new server rebuilds the session").toBe(2);
-    expect(rec.sessions()[1].map((s) => s.url)).toEqual(["tunnel://sandbox-fetch", "tunnel://sandbox-jupyter"]);
+    expect(rec.sessions()[1].map((s) => s.url)).toEqual(["tunnel://workspace-fetch", "tunnel://workspace-jupyter"]);
 
     // A port move behind the same name is the proxy's business, not the session's.
     offered = [server("fetch", 9781), server("jupyter", 9700)];

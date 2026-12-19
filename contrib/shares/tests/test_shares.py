@@ -18,8 +18,8 @@ from scooter_contrib_shares.transport import _DEFAULT_FAVICON_LINK, create_share
 
 
 def _identity(conv: str) -> Identity:
-    return Identity(conversation_id=conv, namespace="agent-sandbox",
-                    service_account=f"system:serviceaccount:agent-sandbox:sandbox-{conv}")
+    return Identity(conversation_id=conv, namespace="scooter",
+                    service_account=f"system:serviceaccount:scooter:sandbox-{conv}")
 
 
 @pytest.fixture
@@ -150,7 +150,7 @@ async def test_disallowed_extension_rejected(store):
 
 
 @pytest.mark.asyncio
-async def test_serve_sets_sandbox_and_frame_ancestors_csp(store):
+async def test_serve_sets_workspace_and_frame_ancestors_csp(store):
     c = _client(store, frame_ancestors="https://scooter.example.com")
     uuid = c.post("/shares", json=_inline("<h1>hi</h1>")).json()["uuid"]
     for url in (f"/s/{uuid}/", f"/s/{uuid}/v/1/"):
@@ -196,8 +196,8 @@ def _relay_client(store, relayed_user="alice"):
     """The agent-host relaying a UI request, as the broker core authenticates it."""
     app = FastAPI()
     host = Identity(
-        conversation_id="", namespace="agent-sandbox",
-        service_account="system:serviceaccount:agent-sandbox:agent-host", relayed_user=relayed_user,
+        conversation_id="", namespace="scooter",
+        service_account="system:serviceaccount:scooter:agent-host", relayed_user=relayed_user,
     )
     app.include_router(create_shares_router(
         store, authed=lambda: host, public_base_url="https://scooter.example.com",
