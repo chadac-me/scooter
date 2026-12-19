@@ -50,7 +50,7 @@ export function parseListing(body: unknown): Listing {
         spec: s.spec ?? "",
         enabled: s.enabled !== false,
         state: s.state ?? null,
-        toolPrefix: s.tool_prefix ?? `mcp__sandbox-${s.name}__`,
+        toolPrefix: s.tool_prefix ?? `mcp__workspace-${s.name}__`,
       })),
     reportedAt: typeof b.reported_at === "string" ? b.reported_at : null,
     error: typeof b.error === "string" ? b.error : null,
@@ -96,7 +96,7 @@ export default function Panel({ setCount }: PanelProps) {
 /** A server's state in a word or two; a server not in the report has not started. */
 export function stateLabel(s: ServerView, reported: boolean): string {
   if (!s.enabled) return "disabled";
-  if (!reported) return "waiting for the sandbox";
+  if (!reported) return "waiting for the workspace";
   return s.state ?? "not started";
 }
 
@@ -151,7 +151,7 @@ export function ServerList({ listing }: { listing: Listing }) {
         })}
       </ul>
       <p className="text-[11px] text-muted-foreground" data-testid="mcpservers-reported">
-        {reportedAt ? `As of ${new Date(reportedAt).toLocaleTimeString()}` : "The sandbox has not reported yet."}
+        {reportedAt ? `As of ${new Date(reportedAt).toLocaleTimeString()}` : "The workspace has not reported yet."}
         {error ? ` · ${error}` : ""}
       </p>
     </div>
