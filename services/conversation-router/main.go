@@ -203,6 +203,7 @@ func main() {
 	if pods != nil && writeStore != nil {
 		assigner := NewAssigner(&PgAssignStore{pool: writeStore.pool}, pods)
 		go runAssignListener(ctx, writeStore.pool.Config().ConnConfig, assigner)
+		go runNotifyWake(ctx, writeStore.pool.Config().ConnConfig, &PgWaitingStore{pool: writeStore.pool}, pods, assigner)
 		resolver = assigner
 		log.Info("routing by the conversations row")
 	} else if pods != nil {
@@ -287,8 +288,10 @@ func newRouter(shutdownCtx context.Context, cfg config, resolver ownerResolver, 
 	var h http.HandlerFunc
 	// The first message re-enters this handler to be routed.
 	self := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h(w, r) })
-	deliver := internalDeliver(self, identityConfigFromEnv())
-	get := internalGet(self, identityConfigFromEnv())
+	identity := identityConfigFromEnv()
+	deliver := internalDeliver(self, identity)
+	get := internalGet(self, identity)
+	controller := controllerURLFromEnv()
 	h = func(w http.ResponseWriter, r *http.Request) {
 		// Only the router's sandbox listener may mark a request as host-routed.
 		r.Header.Del(SandboxHostHeader)
@@ -316,6 +319,10 @@ func newRouter(shutdownCtx context.Context, cfg config, resolver ownerResolver, 
 		// Subagent create is served here too (see subagent.go).
 		if parentID, ok := SubagentCreate(r.Method, r.URL.Path); ok {
 			serveSubagentCreate(w, r, creator, parents, parentID, ownerFrom(r), trusted)
+			return
+		}
+		if IsControllerRoute(r.Method, r.URL.Path) {
+			serveController(w, r, controller, identity)
 			return
 		}
 		if IsOwnerEventPost(r.Method, r.URL.Path) {

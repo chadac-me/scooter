@@ -23,6 +23,8 @@ import { createMemoryIdentityRegistry } from "../../src/session/identityRegistry
 import { RoleDirectory, createMemoryRoleMemberStore, parseRoles } from "../../src/auth/roles.js";
 import type { Conversation, SessionManager, ConversationStore, ConversationLink } from "../../src/session/manager.js";
 import type { AguiServer } from "../../src/agui/server.js";
+import type { NotificationBus } from "../../src/notify/bus.js";
+import { createMemoryNotificationStore } from "../../src/notify/memoryStore.js";
 import { PRIORITY_INTERRUPT, PRIORITY_NORMAL, type AguiEvent } from "../../src/bridge.js";
 
 const conv = (over: Partial<Conversation> = {}): Conversation => ({
@@ -811,6 +813,82 @@ describe("management API", () => {
       expect(sessions.enqueueByThread).not.toHaveBeenCalled();
     },
   );
+
+  describe("POST /conversations/:id/notifications", () => {
+    const withBus = () => {
+      const published: unknown[] = [];
+      const notify = { publish: vi.fn(async (e: unknown) => (published.push(e), true)) } as unknown as NotificationBus;
+      const api = createManagementApi({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }), notify });
+      return { api, published };
+    };
+
+    it("publishes an event for the conversation, linked so it subscribes on first sight", async () => {
+      const { api, published } = withBus();
+      const { status } = await call(api, "POST", "/conversations/c1/notifications", { topic: "sandbox.build", title: "Build done", body: "ok", dedupe_key: "b1" });
+      expect(status).toBe(202);
+      expect(published).toEqual([
+        expect.objectContaining({
+          topic: "sandbox.build",
+          source: "sandbox",
+          resource: "sandbox:self",
+          conversationId: "c1",
+          linked: ["c1"],
+          title: "Build done",
+          body: "ok",
+          dedupeKey: "c1:b1",
+        }),
+      ]);
+    });
+
+    it.each([
+      [{ topic: "github.push", title: "x" }],
+      [{ topic: "sandbox", title: "x" }],
+      [{ topic: "Sandbox.x", title: "x" }],
+      [{ topic: "sandbox.build", title: "" }],
+      [{ topic: "sandbox.build", title: "x", resource: "github:repo:o/r" }],
+      [{ topic: "sandbox.build", title: "x", data: [1] }],
+    ])("refuses %j", async (body) => {
+      const { api, published } = withBus();
+      expect((await call(api, "POST", "/conversations/c1/notifications", body)).status).toBe(400);
+      expect(published).toEqual([]);
+    });
+
+    it("404s an unknown conversation and 501s without a bus", async () => {
+      const { api } = withBus();
+      expect((await call(api, "POST", "/conversations/nope/notifications", { topic: "sandbox.x", title: "x" })).status).toBe(404);
+      const bare = createManagementApi({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }) });
+      expect((await call(bare, "POST", "/conversations/c1/notifications", { topic: "sandbox.x", title: "x" })).status).toBe(501);
+    });
+  });
+
+  describe("the subscriptions panel", () => {
+    const withStore = async () => {
+      const store = createMemoryNotificationStore();
+      const notify = { store, publish: vi.fn() } as unknown as NotificationBus;
+      const api = createManagementApi({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }), notify });
+      const base = { conversationId: "c1", kind: "linked" as const, filter: {}, delivery: "wake" as const, once: false };
+      const implicit = await store.upsertSubscription({ ...base, topic: "github.*", resource: "github:pull_request:o/r#1", createdBy: "implicit" }, 0);
+      const mine = await store.upsertSubscription({ ...base, topic: "github.push", resource: "github:repo:o/r", createdBy: "agent" }, 0);
+      return { api, store, implicit, mine };
+    };
+
+    it("lists the conversation's subscriptions and unread count", async () => {
+      const { api } = await withStore();
+      const { status, json } = await call(api, "GET", "/conversations/c1/subscriptions");
+      expect(status).toBe(200);
+      expect((json as { subscriptions: unknown[]; unread: number }).subscriptions).toHaveLength(2);
+      expect((json as { unread: number }).unread).toBe(0);
+    });
+
+    it("mutes an implicit subscription and removes the agent's own", async () => {
+      const { api, store, implicit, mine } = await withStore();
+      expect((await call(api, "DELETE", `/conversations/c1/subscriptions/${implicit.id}`)).status).toBe(200);
+      expect((await store.getSubscription("c1", implicit.id))?.delivery).toBe("off");
+      expect((await call(api, "DELETE", `/conversations/c1/subscriptions/${mine.id}`)).status).toBe(200);
+      expect(await store.getSubscription("c1", mine.id)).toBeUndefined();
+      expect((await call(api, "DELETE", "/conversations/c1/subscriptions/sub_nope")).status).toBe(404);
+    });
+  });
 
   it("GET /conversations/:id/history returns the event log", async () => {
     const events: AguiEvent[] = [
@@ -2602,79 +2680,3 @@ describe("canApproveFromBroker", () => {
   });
 });
 
-describe("approvals inbox", () => {
-  const row = (over: Record<string, unknown> = {}) => ({
-    request_id: "r1", message: "Read prod logs?", kind: "permissions.ask", data: {}, conversation_id: "c1",
-    owner: "priya", created_at: 2000, expires_at: null, summary: "Debugging checkout 502s.", mine: false,
-    can_decide: true, ...over,
-  });
-  const setup = (rows: unknown[] | Error, opts: { anonymous?: boolean } = {}) => {
-    const answerInterrupt = vi.fn(async () => ({ ok: true }));
-    const fetched: string[] = [];
-    const api = createManagementApi({
-      sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt,
-      resolveUser: () => ({ id: opts.anonymous ? "" : "boss", anonymous: !!opts.anonymous }),
-      approvalInbox: {
-        contribs: { permissions: { inboxPath: "/permissions/approvals/inbox" }, aws: { inboxPath: null } },
-        fetch: async (path, approver) => {
-          fetched.push(`${path} ${approver.id}`);
-          if (rows instanceof Error) throw rows;
-          return { requests: rows };
-        },
-        conversation: async (key) => (key === "c1" ? { id: "c1", title: "Checkout 502s", visibility: "private" } : undefined),
-        person: async (id) => (id === "priya" ? { name: "Priya Patel" } : undefined),
-        warn: () => {},
-      },
-    });
-    return { api, answerInterrupt, fetched };
-  };
-
-  it("lists each contrib's requests with their conversation", async () => {
-    const { api, fetched } = setup([row()]);
-    const { json } = await call(api, "GET", "/approval-inbox");
-    expect(fetched).toEqual(["/permissions/approvals/inbox boss"]);
-    expect(json).toEqual({
-      unavailable: [],
-      requests: [{
-        contrib: "permissions", requestId: "r1", message: "Read prod logs?", kind: "permissions.ask", data: {},
-        owner: "priya", ownerName: "Priya Patel", createdAt: 2000, expiresAt: null, summary: "Debugging checkout 502s.", mine: false,
-        canDecide: true, conversation: { id: "c1", title: "Checkout 502s", visibility: "private" },
-      }],
-    });
-  });
-
-  it("says which contribs it could not read", async () => {
-    const { api } = setup(new Error("down"));
-    const { json } = await call(api, "GET", "/approval-inbox");
-    expect(json).toEqual({ requests: [], unavailable: ["permissions"] });
-  });
-
-  it("answers a request the user may decide in its conversation", async () => {
-    const { api, answerInterrupt } = setup([row()]);
-    const { status } = await call(api, "POST", "/approval-inbox/permissions/r1", { optionId: "deny" });
-    expect(status).toBe(200);
-    expect(answerInterrupt).toHaveBeenCalledWith(
-      "c1", { interruptId: "r1", status: "resolved", payload: { optionId: "deny" } }, expect.objectContaining({ id: "boss" }),
-    );
-  });
-
-  it("refuses even a deny from someone who may not decide it", async () => {
-    const { api, answerInterrupt } = setup([row({ mine: true, can_decide: false })]);
-    const { status } = await call(api, "POST", "/approval-inbox/permissions/r1", { optionId: "deny" });
-    expect(status).toBe(403);
-    expect(answerInterrupt).not.toHaveBeenCalled();
-  });
-
-  it("404s a request no longer in the user's inbox", async () => {
-    const { api, answerInterrupt } = setup([]);
-    const { status } = await call(api, "POST", "/approval-inbox/permissions/r1", { optionId: "approve" });
-    expect(status).toBe(404);
-    expect(answerInterrupt).not.toHaveBeenCalled();
-  });
-
-  it("is closed to anonymous users", async () => {
-    const { api } = setup([row()], { anonymous: true });
-    expect((await call(api, "GET", "/approval-inbox")).status).toBe(403);
-    expect((await call(api, "POST", "/approval-inbox/permissions/r1", { optionId: "approve" })).status).toBe(403);
-  });
-});

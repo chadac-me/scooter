@@ -10,7 +10,6 @@ import { posix } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { createRouter, type Ctx, type JsonResult, type Router, type ResolveUser } from "../http/router.js";
-import { decidable, readInbox, type InboxDeps } from "../session/approvalInbox.js";
 import type { SessionManager, Conversation } from "../session/manager.js";
 import type { ConversationStore, ChecksummedEvent, ConversationLink } from "../session/manager.js";
 import { PLACEHOLDER_TITLE, prefixedPlaceholder, sandboxKey } from "../session/manager.js";
@@ -32,6 +31,7 @@ import type { AssetStore } from "../session/assetStore.js";
 import { steeringAuthor, type AuthorStore, type ResolvedAuthor } from "../session/authorStore.js";
 import { describeAuthor, describeTaint, parseShown, shownRows, taintingAuthors } from "../session/taint.js";
 import { SubagentLimitError, type SubagentManager } from "../agent/subagentTools.js";
+import type { NotificationBus } from "../notify/bus.js";
 import type { IdentityRegistry } from "../session/identityRegistry.js";
 import { targetError, type ConversationOwnerLookup, type SchedulerClient } from "../agent/schedulerTools.js";
 import { mountContribApi, type ContribApiDeps } from "./contribApi.js";
@@ -112,6 +112,9 @@ export function parseByteRange(header: string, size: number): [number, number] |
 
 /** A source, titlePrefix or origin: a short lowercase name. */
 const LOWERCASE_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
+
+/** A published topic: a source, then dotted lowercase names. */
+const NOTIFY_TOPIC = /^[a-z][a-z0-9_-]{0,31}(\.[a-z0-9_-]{1,32}){1,4}$/;
 
 /** Whether a POST /messages caller may tag its message with this system source. */
 export function isPostableSource(source: unknown): source is string {
@@ -268,6 +271,8 @@ export interface ManagementDeps {
   authorStore?: AuthorStore;
   /** Spawns sessions within subagent limits; absent, sessions routes 501. */
   subagents?: SubagentManager;
+  /** The notification bus; absent, POST /notifications 501s. */
+  notify?: NotificationBus;
   /** Forge accounts and the users who linked them. */
   identityRegistry?: IdentityRegistry;
   /** Whether a request is the broker, who alone may link accounts. */
@@ -286,8 +291,6 @@ export interface ManagementDeps {
   scheduler?: SchedulerClient;
   /** Owner lookup for task targets; absent refuses any target. */
   conversationOwner?: ConversationOwnerLookup;
-  /** The Needs attention page's broker lists; absent means the page is empty. */
-  approvalInbox?: InboxDeps;
   /** Personal-skills store for the settings page's CRUD, always scoped to the caller; absent (no agent_host DSN) means the routes report it unconfigured. */
   userSkills?: UserSkillStore;
   /** The deployment's hooks, listed on the settings page. */
@@ -1019,6 +1022,69 @@ export function createManagementApi(deps: ManagementDeps): Router {
     return { status: 202, json: { ok: true } };
   });
 
+  // Sandbox scripts publish here; the first event subscribes the conversation.
+  r.post("/conversations/:id/notifications", async (ctx) => {
+    if (!deps.notify) return { status: 501, json: { error: "notifications unavailable" } };
+    const body = await ctx.body<{ topic?: unknown; title?: unknown; body?: unknown; resource?: unknown; data?: unknown; dedupe_key?: unknown }>();
+    const topic = typeof body.topic === "string" ? body.topic : "";
+    const source = topic.split(".")[0];
+    if (!NOTIFY_TOPIC.test(topic) || !isPostableSource(source)) {
+      return { status: 400, json: { error: "topic must be <source>.<name>, lowercase, with a non-reserved source such as sandbox" } };
+    }
+    if (typeof body.title !== "string" || !body.title.trim()) return { status: 400, json: { error: "title required" } };
+    if (body.body !== undefined && typeof body.body !== "string") return { status: 400, json: { error: "body must be a string" } };
+    if (body.resource !== undefined && (typeof body.resource !== "string" || !body.resource.startsWith(`${source}:`))) {
+      return { status: 400, json: { error: `resource must start with "${source}:"` } };
+    }
+    if (body.data !== undefined && (typeof body.data !== "object" || body.data === null || Array.isArray(body.data))) {
+      return { status: 400, json: { error: "data must be an object" } };
+    }
+    if (body.dedupe_key !== undefined && typeof body.dedupe_key !== "string") return { status: 400, json: { error: "dedupe_key must be a string" } };
+    // Authorized by the router, as for POST /messages.
+    await recordSteering(ctx.params.id, ctx.req, ctx.user);
+    const conv = sessions.get(ctx.params.id);
+    if (!conv) return { status: 404, json: { error: "not found" } };
+    const added = await deps.notify.publish({
+      topic,
+      source,
+      resource: (body.resource as string | undefined) ?? `${source}:self`,
+      conversationId: conv.id,
+      linked: [conv.id],
+      title: body.title.slice(0, 300),
+      body: ((body.body as string | undefined) ?? "").slice(0, 20_000),
+      data: (body.data as Record<string, unknown> | undefined) ?? {},
+      // Per conversation, so sandboxes can't suppress each other's events.
+      ...(body.dedupe_key ? { dedupeKey: `${conv.id}:${body.dedupe_key as string}` } : {}),
+    });
+    return { status: 202, json: { ok: true, duplicate: !added } };
+  });
+
+  // The subscriptions panel's list and unread count.
+  r.get("/conversations/:id/subscriptions", async (ctx) => {
+    if (!deps.notify) return { json: { subscriptions: [], unread: 0 } };
+    const now = Date.now();
+    const [subscriptions, unread] = await Promise.all([
+      deps.notify.store.listSubscriptions(ctx.params.id, now),
+      deps.notify.store.countUnread(ctx.params.id),
+    ]);
+    return { json: { subscriptions, unread } };
+  });
+
+  // The owner stops one; an implicit one is muted instead.
+  r.del("/conversations/:id/subscriptions/:sub", async (ctx) => {
+    if (!deps.notify) return { status: 501, json: { error: "notifications unavailable" } };
+    const { error } = mutableFor(ctx.params.id, ctx.user);
+    if (error === 404) return { status: 404, json: { error: "not found" } };
+    if (error === 403) return { status: 403, json: { error: "not your conversation" } };
+    const store = deps.notify.store;
+    const sub = await store.getSubscription(ctx.params.id, ctx.params.sub);
+    if (!sub) return { status: 404, json: { error: "no such subscription" } };
+    if (sub.createdBy === "implicit") await store.upsertSubscription({ ...sub, delivery: "off" }, Date.now());
+    else await store.deleteSubscription(ctx.params.id, sub.id);
+    stateHub.nudge(ctx.params.id);
+    return { json: { ok: true } };
+  });
+
   // Stop the running turn (the UI's Stop button); a conversation with no live bridge or
   // nothing running still returns 202 so a stale Stop click never errors.
   r.post("/conversations/:id/cancel", async (ctx) => {
@@ -1388,33 +1454,6 @@ export function createManagementApi(deps: ManagementDeps): Router {
     const outcome = await deps.answerInterrupt(
       id as SessionId,
       { interruptId: ctx.params.interruptId, status: "resolved", payload },
-      approver,
-    );
-    if (!outcome.ok) return { status: 409, json: { error: outcome.reason ?? "no longer awaiting an answer" } };
-    return { json: { answered: true } };
-  });
-
-  // The Needs attention page: requests across conversations, so no per-conversation access check;
-  // the broker lists only what this user owns or may decide.
-  r.get("/approval-inbox", async (ctx) => {
-    if (ctx.user.anonymous) return { status: 403, json: { error: "sign in to see your approvals" } };
-    if (!deps.approvalInbox) return { json: { requests: [], unavailable: [] } };
-    return { json: await readInbox(deps.approvalInbox, approverOf(ctx)) };
-  });
-
-  r.post("/approval-inbox/:contrib/:requestId", async (ctx) => {
-    if (ctx.user.anonymous) return { status: 403, json: { error: "sign in to answer approvals" } };
-    if (!deps.approvalInbox) return { status: 404, json: { error: "no approvals inbox" } };
-    const body = await ctx.body<{ optionId?: unknown; result?: unknown }>();
-    if (typeof body.optionId !== "string" || !body.optionId) return { status: 400, json: { error: "optionId required" } };
-    const approver = approverOf(ctx);
-    const found = await decidable(deps.approvalInbox, approver, ctx.params.contrib, ctx.params.requestId);
-    if (!("entry" in found)) return { status: found.status, json: { error: found.error } };
-    const payload = { optionId: body.optionId, ...(body.result !== undefined ? { result: body.result } : {}) };
-    // The card's interrupt id is its request id, so this closes it in the conversation too.
-    const outcome = await deps.answerInterrupt(
-      found.entry.conversation!.id as SessionId,
-      { interruptId: ctx.params.requestId, status: "resolved", payload },
       approver,
     );
     if (!outcome.ok) return { status: 409, json: { error: outcome.reason ?? "no longer awaiting an answer" } };
