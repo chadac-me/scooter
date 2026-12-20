@@ -2,11 +2,11 @@
   "version": 1,
   "inputs": {
     "nixpkgs": {
-      "lastModified": 1796840808,
-      "narHash": "sha256-CiN1yJeCXmymj87irCF6TEvUCqZU7dRwN0C91bQ5t/Y=",
+      "lastModified": 1797460341,
+      "narHash": "sha256-NxW4dvb9hbBje56jymYsBWiG0ychvcbDJknuLDnO7zE=",
       "owner": "NixOS",
       "repo": "nixpkgs",
-      "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+      "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
       "type": "github"
     }
   },
@@ -15,7 +15,7 @@
     "aarch64-linux": {
       "crun": {
         "attr": "crun",
-        "drv": "/nix/store/9qxsfzahb511f5a70msi923l9y85zyhp-crun-1.31.drv",
+        "drv": "/nix/store/834gxlciy816zr47q79g57j0ajvqgwfi-crun-1.31.drv",
         "output": "out",
         "bins": [
           "crun"
@@ -24,7 +24,7 @@
       },
       "docker": {
         "attr": "docker",
-        "drv": "/nix/store/6966b82ibvn80r3w336wnbhs2q21a2f8-docker-29.10.1.drv",
+        "drv": "/nix/store/rpdnr70w4zyaa6g76mkn900qgnhihasr-docker-29.10.1.drv",
         "output": "out",
         "bins": [
           "docker",
@@ -34,7 +34,7 @@
       },
       "k3d": {
         "attr": "k3d",
-        "drv": "/nix/store/ir32fjfjji4vrplzv8a0d5x5wpr8k856-k3d-5.9.0.drv",
+        "drv": "/nix/store/wbw2izlqlqywzlg37zmdipls212w5sj0-k3d-5.9.0.drv",
         "output": "out",
         "bins": [
           "k3d"
@@ -45,7 +45,7 @@
     "x86_64-linux": {
       "crun": {
         "attr": "crun",
-        "drv": "/nix/store/dn45550xjg8rfz32fq6q3bppcfdwv4rf-crun-1.31.drv",
+        "drv": "/nix/store/6mcfq1i0ccp283ynxh7afcfl2vmq6ikw-crun-1.31.drv",
         "output": "out",
         "bins": [
           "crun"
@@ -54,7 +54,7 @@
       },
       "docker": {
         "attr": "docker",
-        "drv": "/nix/store/zjbi70iksqbd9jgzpbzw91r7whrbzk0r-docker-29.10.1.drv",
+        "drv": "/nix/store/cms8iqbfb3w0hy31j38rlqikz0vwnzqn-docker-29.10.1.drv",
         "output": "out",
         "bins": [
           "docker",
@@ -64,7 +64,7 @@
       },
       "k3d": {
         "attr": "k3d",
-        "drv": "/nix/store/k2738gk97bslnjvvcw9ghiwq9v018nr6-k3d-5.9.0.drv",
+        "drv": "/nix/store/8471ma7hpbslmmqbs9dykw8q6zqgrqg3-k3d-5.9.0.drv",
         "output": "out",
         "bins": [
           "k3d"
