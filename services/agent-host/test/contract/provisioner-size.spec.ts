@@ -52,6 +52,8 @@ const provisioner = (kc: never, extra: Obj = {}) =>
     sizePresetsJson: JSON.stringify({
       small: { cpu: "1", memory: "2Gi" },
       gpu1: { cpu: "4", memory: "16Gi", gpu: 1, hint: "local inference" },
+      burst: { cpu: "4", cpuRequest: "500m", memory: "8Gi" },
+      inverted: { cpu: "1", cpuRequest: "2", memory: "2Gi" },
     }),
     defaultSizeName: "small",
     ...extra,
@@ -108,9 +110,24 @@ describe("k8sProvisioner size — the CR is the store", () => {
     expect(r.limits["nvidia.com/gpu"]).toBe("1");
   });
 
+  it("renders a cpuRequest preset Burstable: cpu request below its limit, memory still equal", async () => {
+    const { kc, patches } = fakeKc({ cr: withResources({}) });
+    await provisioner(kc).setSize("abc", { size: "burst" });
+    expect(patches[0].body.spec.podTemplate.spec.containers[0].resources).toEqual({
+      requests: { cpu: "500m", memory: "8Gi" },
+      limits: { cpu: "4", memory: "8Gi" },
+    });
+  });
+
+  it("rejects a preset whose cpuRequest is above its cpu limit, writing nothing", async () => {
+    const { kc, patches } = fakeKc({ cr: withResources({}) });
+    await expect(provisioner(kc).setSize("abc", { size: "inverted" })).rejects.toThrow(/cpuRequest "2" is above cpu "1"/);
+    expect(patches).toHaveLength(0);
+  });
+
   it("rejects an unknown preset and NAMES the valid ones", async () => {
     const { kc } = fakeKc({ cr: withResources({}) });
-    await expect(provisioner(kc).setSize("abc", { size: "enormous" })).rejects.toThrow(/small, gpu1/);
+    await expect(provisioner(kc).setSize("abc", { size: "enormous" })).rejects.toThrow(/small, gpu1, burst/);
   });
 
   it("rejects a malformed raw quantity at the boundary", async () => {

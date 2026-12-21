@@ -663,7 +663,7 @@ export function SandboxPanel({ status: s, children }: SandboxPanelProps) {
         setSizePendingRestart(true);
         // Reflect the pick immediately, because re-reading /resources would return the old size until the next restart.
         setResources({
-          requests: { cpu: preset.cpu, memory: preset.memory, gpu: preset.gpu },
+          requests: { cpu: preset.cpuRequest ?? preset.cpu, memory: preset.memory, gpu: preset.gpu },
           limits: { cpu: preset.cpu, memory: preset.memory, gpu: preset.gpu },
         });
       });

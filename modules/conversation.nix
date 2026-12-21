@@ -18,16 +18,9 @@ let
   mkConversation = { id, sandboxImage ? cfg.sandboxImage, brokerAudience ? "agent-broker", overlayStore ? false
     # From scooter.sandbox.volumes, keyed by claim name.
   , volumeClaims ? cfg.sandbox.renderedVolumeClaims
-    # The default size preset rendered with requests == limits (Guaranteed QoS), including a GPU under its extended-resource name on both sides.
-  , sandboxResources ? let
-      defaultPreset =
-        if cfg.defaultSandboxSizeName == null
-        # Mirrors the broker's PLATFORM_DEFAULT so both Sandbox-creating paths agree.
-        then { cpu = "2"; memory = "4Gi"; gpu = null; }
-        else cfg.sandboxSizes.${cfg.defaultSandboxSizeName};
-      side = { cpu = defaultPreset.cpu; memory = defaultPreset.memory; }
-        // lib.optionalAttrs (defaultPreset.gpu != null) { ${cfg.sandboxGpuResource} = toString defaultPreset.gpu; };
-    in { requests = side; limits = side; }
+    # The default size preset as platform.nix renders it, else the broker's PLATFORM_DEFAULT so both Sandbox-creating paths agree.
+  , sandboxResources ? if cfg.defaultSandboxPresetResources != null then cfg.defaultSandboxPresetResources
+      else let side = { cpu = "2"; memory = "4Gi"; }; in { requests = side; limits = side; }
   }: {
     # Unique per conversation; the broker identity.
     serviceAccount = {
