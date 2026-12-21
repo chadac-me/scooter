@@ -436,6 +436,8 @@ let
     "schemaGate"
     # internal output of modules/roles.nix
     "rolesJson" "unfillableRoles"
+    # internal read-only render of the default sandboxSizes preset
+    "defaultSandboxPresetResources"
     # declared per-service module; a deployer overrides a ref, not the tree
     "images" "imagesContentTag"
     # the build itself; set only to patch a package
