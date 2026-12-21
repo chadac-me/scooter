@@ -243,6 +243,11 @@ scooter = {
 };
 ```
 
+Each preset reserves its full `cpu` and `memory` on a node (requests == limits), so idle
+sandboxes hold whole cores. To pack more sandboxes onto a cluster, give a preset a lower
+`cpuRequest`: `large = { cpu = "4"; cpuRequest = "1"; memory = "16Gi"; };` reserves one
+core and bursts up to four when the node has spare CPU. Memory is always reserved in full.
+
 ### Storage on single-node clusters
 
 The agent-host stores uploaded files on a volume shared by all its replicas, so it needs

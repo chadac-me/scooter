@@ -9,6 +9,32 @@ let
   cfg = config.scooter;
   gitIdentityGuard = import ./git-identity-env-guard.nix { inherit lib; };
 
+  # Millicores of a cpu quantity the agent-host accepts ("2" or "500m"); null otherwise.
+  toMillicpu = q:
+    let m = builtins.match "([0-9]+)(m?)" q;
+    in if m == null then null
+    else if lib.elemAt m 1 == "m" then lib.toInt (lib.elemAt m 0)
+    else 1000 * lib.toInt (lib.elemAt m 0);
+  # A `throw` rather than an assertion, because kubenix's module system has no `assertions` option.
+  checkCpuRequest = name: preset:
+    let req = toMillicpu preset.cpuRequest; lim = toMillicpu preset.cpu;
+    in if req == null || lim == null then
+      throw "scooter.sandboxSizes.${name}: cpu \"${preset.cpu}\" and cpuRequest \"${preset.cpuRequest}\" must look like \"2\" or \"500m\"."
+    else if req > lim then
+      throw "scooter.sandboxSizes.${name}: cpuRequest \"${preset.cpuRequest}\" is above cpu \"${preset.cpu}\"; k8s rejects a request above its limit."
+    else preset;
+
+  # A preset as a k8s resources block. A GPU renders under its extended-resource name
+  # on both sides, since k8s rejects a GPU request that differs from its limit.
+  presetResources = name: preset:
+    let
+      gpu = lib.optionalAttrs (preset.gpu != null) { ${cfg.sandboxGpuResource} = toString preset.gpu; };
+      limits = { inherit (preset) cpu memory; } // gpu;
+      requests = limits // lib.optionalAttrs (preset.cpuRequest != null) {
+        cpu = (checkCpuRequest name preset).cpuRequest;
+      };
+    in { inherit requests limits; };
+
   # Every contrib's declaration and deployment half, imported whether or not it is
   # enabled, since `enable` only gates what ships.
   contribDecls = lib.filter (p: lib.hasSuffix "/contrib.nix" (toString p))
@@ -588,8 +614,18 @@ in
     sandboxSizes = mkOption {
       type = types.attrsOf (types.submodule {
         options = {
-          cpu = mkOption { type = types.str; description = "CPU quantity (requests == limits for Guaranteed QoS), e.g. \"2\" or \"500m\"."; };
-          memory = mkOption { type = types.str; description = "Memory quantity (requests == limits for Guaranteed QoS), e.g. \"4Gi\" or \"512Mi\"."; };
+          cpu = mkOption { type = types.str; description = "CPU limit, and the request too unless `cpuRequest` is set, e.g. \"2\" or \"500m\"."; };
+          cpuRequest = mkOption {
+            type = types.nullOr types.str;
+            default = null;
+            example = "500m";
+            description = ''
+              CPU request below `cpu`, so the sandbox reserves this much on its node
+              but can burst up to `cpu` when the node has spare cycles. Setting it
+              makes the pod Burstable instead of Guaranteed. null = the same as `cpu`.
+            '';
+          };
+          memory = mkOption { type = types.str; description = "Memory quantity (requests == limits, since memory can't be reclaimed without an OOM kill), e.g. \"4Gi\" or \"512Mi\"."; };
           gpu = mkOption {
             type = types.nullOr types.ints.unsigned;
             default = null;
@@ -634,13 +670,19 @@ in
         large = { cpu = "4"; memory = "16Gi"; };
         xlarge = { cpu = "8"; memory = "32Gi"; };
         gpu-small = { cpu = "4"; memory = "16Gi"; gpu = 1; };
+        # Reserves one core, bursts to eight.
+        burst = { cpu = "8"; cpuRequest = "1"; memory = "16Gi"; };
       };
       description = ''
-        Named sandbox size presets — a map of preset-name → {cpu, memory}. Each
-        preset sets BOTH requests and limits to the same value (Guaranteed QoS), so
-        a sandbox at that size is hard-capped and cannot burst into its neighbours'
-        resources. The agent can request a preset by name (via set_sandbox_resources),
-        and the UI shows a dropdown. Requests == limits for all presets.
+        Named sandbox size presets — a map of preset-name → {cpu, memory}. By
+        default each preset sets BOTH requests and limits to the same value
+        (Guaranteed QoS), so a sandbox at that size is hard-capped and cannot burst
+        into its neighbours' resources. The agent can request a preset by name (via
+        set_sandbox_resources), and the UI shows a dropdown.
+
+        To overcommit CPU, give a preset a `cpuRequest` below its `cpu`: an idle
+        sandbox then reserves only the request, and a busy one bursts up to `cpu`
+        when the node has room. Memory always renders requests == limits.
 
         The built-in table ships only `tiny` and `medium`, because every preset is a
         promise that the cluster can schedule that shape — which the platform can't
@@ -683,6 +725,18 @@ in
         deployment offers no presets. Read by the agent-host (SANDBOX_DEFAULT_SIZE_NAME + SANDBOX_RESOURCES)
         and by conversation.nix. Not settable —
         declare the default on the preset.
+      '';
+    };
+    defaultSandboxPresetResources = mkOption {
+      type = types.nullOr (types.attrsOf (types.attrsOf types.str));
+      internal = true;
+      readOnly = true;
+      default =
+        if cfg.defaultSandboxSizeName == null then null
+        else presetResources cfg.defaultSandboxSizeName cfg.sandboxSizes.${cfg.defaultSandboxSizeName};
+      description = ''
+        The default preset as a k8s resources block, read by the agent-host
+        (SANDBOX_RESOURCES) and conversation.nix so both render it the same way.
       '';
     };
     # Generic deployment-parameterized tool injection: a deployment fills these with
@@ -2136,15 +2190,8 @@ in
                   # block; the internal sandboxResources override wins because the test
                   # size is Burstable, which a preset cannot express.
                   { name = "SANDBOX_RESOURCES";
-                    value = if cfg.sandboxResources != null then builtins.toJSON cfg.sandboxResources
-                    else
-                    let
-                      preset = cfg.sandboxSizes.${cfg.defaultSandboxSizeName};
-                      # A GPU renders under its extended-resource name on both sides, since
-                      # k8s rejects a GPU request that differs from its limit.
-                      side = { cpu = preset.cpu; memory = preset.memory; }
-                        // lib.optionalAttrs (preset.gpu != null) { ${cfg.sandboxGpuResource} = toString preset.gpu; };
-                    in builtins.toJSON { requests = side; limits = side; };
+                    value = builtins.toJSON (if cfg.sandboxResources != null then cfg.sandboxResources
+                      else cfg.defaultSandboxPresetResources);
                   }
                 ++ lib.optional (cfg.sandboxGpuResource != "nvidia.com/gpu")
                   { name = "SANDBOX_GPU_RESOURCE"; value = cfg.sandboxGpuResource; }
@@ -2230,8 +2277,9 @@ in
                   # The named size catalog and which preset is the default, behind the UI
                   # dropdown and the agent's size discovery.
                   { name = "SANDBOX_SIZES_JSON";
-                    value = builtins.toJSON (lib.mapAttrs (_name: preset:
+                    value = builtins.toJSON (lib.mapAttrs (name: preset:
                       { cpu = preset.cpu; memory = preset.memory; }
+                      // lib.optionalAttrs (preset.cpuRequest != null) { cpuRequest = (checkCpuRequest name preset).cpuRequest; }
                       // lib.optionalAttrs (preset.gpu != null) { gpu = preset.gpu; }
                       # Omit an empty hint, since the agent and the dropdown branch on presence.
                       // lib.optionalAttrs (preset.hint != "") { hint = preset.hint; }

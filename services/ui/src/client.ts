@@ -498,6 +498,8 @@ async function postForError(config: AgentHostConfig, path: string): Promise<stri
 /** One named size preset from the deployment's kubenix table. */
 export interface SandboxSizePreset {
   cpu: string;
+  /** CPU request below `cpu` (Burstable); absent means requests == limits. */
+  cpuRequest?: string;
   memory: string;
   gpu?: number;
   /** Deployment guidance for when to pick this size. */

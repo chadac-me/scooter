@@ -114,7 +114,10 @@ export function unrenderResources(block: RenderedResources | undefined): Sandbox
 
 /** A named size preset from the deployment's catalog (SANDBOX_SIZES_JSON). */
 export interface SandboxSizePreset {
+  /** The CPU limit, and the request unless cpuRequest is set. */
   cpu: string;
+  /** A CPU request below `cpu`, so the sandbox can burst over what it reserves (Burstable QoS). */
+  cpuRequest?: string;
   memory: string;
   gpu?: number;
   /** Deployment guidance for when to pick this size, shown to the agent and under the UI dropdown. */
@@ -135,9 +138,21 @@ export function parsePresets(raw: string | undefined): Record<string, SandboxSiz
   }
 }
 
-/** A preset -> the friendly shape with requests == limits, validated so a malformed preset fails
- *  where it can be reported. */
+/** Millicores of a cpu quantity validateResources accepts ("2" or "500m"). */
+function millicpu(q: string): number {
+  return q.endsWith("m") ? Number(q.slice(0, -1)) : Number(q) * 1000;
+}
+
+/** A preset -> the friendly shape with requests == limits except a lower cpuRequest, validated so
+ *  a malformed preset fails where it can be reported. */
 export function presetToResources(p: SandboxSizePreset): SandboxResources {
   const side = { cpu: p.cpu, memory: p.memory, ...(p.gpu !== undefined && p.gpu !== null ? { gpu: p.gpu } : {}) };
-  return validateResources({ requests: { ...side }, limits: { ...side } });
+  const r = validateResources({
+    requests: { ...side, ...(p.cpuRequest ? { cpu: p.cpuRequest } : {}) },
+    limits: { ...side },
+  });
+  if (p.cpuRequest && millicpu(p.cpuRequest) > millicpu(p.cpu)) {
+    throw new InvalidResourceError("cpuRequest", p.cpuRequest, `cpuRequest "${p.cpuRequest}" is above cpu "${p.cpu}"`);
+  }
+  return r;
 }

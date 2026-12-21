@@ -34,12 +34,14 @@ triggers:
 
 Your sandbox runs with a fixed CPU + memory size, set by your deployment —
 `show_sandbox_resources` reports the actual numbers, and the platform's own fallback
-is `cpu: 2`, `memory: 4Gi`. **Whatever the value, requests == limits (Guaranteed
-QoS).** That means the size is a HARD cap: you are throttled at your CPU limit and
-**OOM-killed** past your memory limit. It also means you can't "borrow" spare
-capacity from the node — you get
-exactly what you reserved, and so does everyone else (that isolation is deliberate:
-it stops one runaway sandbox from starving its neighbours).
+is `cpu: 2`, `memory: 4Gi`. **The limits are a HARD cap**: you are throttled at
+your CPU limit and **OOM-killed** past your memory limit. Usually requests == limits
+(Guaranteed QoS), so you get exactly what you reserved, and so does everyone else
+(that isolation is deliberate: it stops one runaway sandbox from starving its
+neighbours). A deployment may give a preset a CPU request below its limit
+(`show_sandbox_resources` then says how much is "reserved"): you can burst up to the
+limit when the node is idle, but only the request is guaranteed, so a busy node may
+give you less. Memory is always reserved in full.
 
 So if you're about to do something heavy, **size up first**. Don't wait to get
 killed and retry.

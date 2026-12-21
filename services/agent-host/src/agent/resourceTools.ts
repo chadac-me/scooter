@@ -95,7 +95,8 @@ export async function handleShowSandboxResources(
               const isDefault = n === defaultName ? "  (default)" : "";
               // The deployment's hint is carried through verbatim.
               const hint = p.hint ? ` — ${p.hint}` : "";
-              return `- ${n}: ${p.cpu} CPU, ${p.memory}${gpu}${isDefault}${hint}`;
+              const cpu = p.cpuRequest ? `${p.cpu} CPU (${p.cpuRequest} reserved, bursts above it when the node is idle)` : `${p.cpu} CPU`;
+              return `- ${n}: ${cpu}, ${p.memory}${gpu}${isDefault}${hint}`;
             })
             .join("\n");
       }

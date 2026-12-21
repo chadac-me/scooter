@@ -90,6 +90,7 @@ describe("show_sandbox_resources — the deployment's size presets", () => {
     small: { cpu: "1", memory: "2Gi", hint: "A single service, small repos." },
     large: { cpu: "4", memory: "16Gi", hint: "Parallel builds, large test runs." },
     "gpu-small": { cpu: "4", memory: "16Gi", gpu: 1 },
+    burst: { cpu: "8", cpuRequest: "1", memory: "16Gi" },
   };
 
   it("lists the presets, marks the default, and carries each deployment hint", async () => {
@@ -109,6 +110,13 @@ describe("show_sandbox_resources — the deployment's size presets", () => {
       .find((l) => l.startsWith("- gpu-small:"))!;
     expect(line).toContain("1 GPU");
     expect(line).not.toContain("—");
+  });
+
+  it("says how much a cpuRequest preset reserves, so the agent knows it can burst", async () => {
+    const { deps } = wiring({ availableSizes: async () => ({ sizes, default: "small" }) });
+    const text = (await handleShowSandboxResources(deps, "c1")).content[0].text;
+    expect(text).toContain("burst: 8 CPU (1 reserved");
+    expect(text).toContain("small: 1 CPU, 2Gi");
   });
 
   it("still reports the CURRENT size when the preset lookup fails (advice is not load-bearing)", async () => {
