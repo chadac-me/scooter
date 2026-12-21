@@ -4,7 +4,7 @@ import { describe, it, expect } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { NavBadge, SidebarNavView, navViews } from "./SidebarNav.js";
+import { NavBadge, PhoneViewLinksView, SidebarNavView, navViews } from "./SidebarNav.js";
 import type { ContribView } from "./contribTypes.js";
 
 const view = (label: string, order: number, extra: Partial<ContribView> = {}): ContribView => ({
@@ -67,5 +67,24 @@ describe("NavBadge", () => {
   it("draws nothing at zero", () => {
     expect(badge(0)).toBe("");
     expect(badge(-1)).toBe("");
+  });
+});
+
+describe("PhoneViewLinksView", () => {
+  const html = (current?: string, views: Record<string, ContribView> = VIEWS) =>
+    renderToStaticMarkup(createElement(PhoneViewLinksView, { views, current }));
+
+  it("draws a phone-only button per listed view, in nav order", () => {
+    const out = html();
+    expect(out).toContain("desk:hidden");
+    const order = ["phone-view-first", "phone-view-alpha", "phone-view-zeta"].map((t) => out.indexOf(t));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(out).not.toContain("phone-view-hidden");
+  });
+
+  it("marks the open view and draws nothing without listed views", () => {
+    expect(html("alpha")).toMatch(/data-testid="phone-view-alpha"[^>]*aria-current="page"/);
+    expect(html(undefined, { hidden: VIEWS.hidden })).toBe("");
   });
 });

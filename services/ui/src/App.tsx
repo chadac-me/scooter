@@ -25,6 +25,7 @@ import { useRoute, type View } from "./view.js";
 import { currentConversation, useSessions } from "./sessions.js";
 import { chatPath } from "./chatRoute.js";
 import { HeaderConversationTitle } from "./HeaderConversationTitle.js";
+import { PhoneViewLinks } from "./SidebarNav.js";
 import { mobileNav, useDrawer } from "./mobileNav.js";
 import { StartingPodLanding } from "./DeadPodLanding.js";
 import { useSandboxStatus } from "./SandboxPanel.js";
@@ -129,7 +130,7 @@ export function App() {
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b bg-header px-3 pl-4 text-sm">
             <div className="flex min-w-0 flex-1 items-center gap-2">
-              {/* Mobile-only sidebar-drawer toggle, hidden at desk+. */}
+              {/* Mobile-only sidebar-drawer toggle and view links, hidden at desk+. */}
               <Button
                 data-testid="mobile-nav-open"
                 variant="ghost"
@@ -142,6 +143,7 @@ export function App() {
               >
                 <Menu />
               </Button>
+              <PhoneViewLinks />
               <PageTitle label={chat ? undefined : (PAGE_TITLES[view] ?? contribView?.label)} />
             </div>
             {chat && (

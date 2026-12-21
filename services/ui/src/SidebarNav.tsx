@@ -173,3 +173,39 @@ export function SidebarNav() {
   const current = route.view === "contrib" ? route.viewId : route.view;
   return <SidebarNavView views={contribViews()} current={current} />;
 }
+
+/** The listed views as icon buttons for the phone header, so they stay one tap from home; desk hides them, the sidebar shows its nav. */
+export function PhoneViewLinksView({ views, current }: { views: Record<string, ContribView>; current?: string }) {
+  const listed = navViews(views);
+  if (listed.length === 0) return null;
+  return (
+    <nav aria-label="Views shortcuts" data-testid="phone-view-links" className="flex shrink-0 items-center desk:hidden">
+      {listed.map(([id, v]) => (
+        <button
+          key={id}
+          type="button"
+          data-testid={`phone-view-${id}`}
+          aria-label={v.label}
+          title={v.label}
+          aria-current={current === id ? "page" : undefined}
+          onClick={() => {
+            mobileNav.close();
+            viewStore.openView(id);
+          }}
+          className={cn(
+            "flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground [&_svg]:size-4",
+            current === id && "bg-accent text-foreground",
+          )}
+        >
+          <LayoutGrid aria-hidden />
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+/** The phone header's view links, following the route. */
+export function PhoneViewLinks() {
+  const route = useRoute();
+  return <PhoneViewLinksView views={contribViews()} current={route.view === "contrib" ? route.viewId : undefined} />;
+}

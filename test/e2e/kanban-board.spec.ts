@@ -710,6 +710,22 @@ fastOnly("the kanban broker routes are stubbed in the browser")("kanban /boards 
     await expect(page.getByTestId("kanban-tags")).toBeVisible();
   });
 
+  test("on a phone the home page header links to Boards without opening the drawer", async ({ page, request, baseURL }) => {
+    await serveKanban(page, request, baseURL ?? "http://localhost:5173");
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    await page.goto("/");
+    const boards = page.getByTestId("phone-view-boards");
+    await expect(boards).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("nav-view-boards")).not.toBeInViewport();
+    await boards.click();
+    await page.waitForURL((u) => u.pathname === "/boards");
+    await expect(boards).toHaveAttribute("aria-current", "page");
+
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await expect(boards).toBeHidden();
+  });
+
   test("a blocked card shows how many cards it waits on", async ({ chat, page, request, baseURL }) => {
     const base = baseURL ?? "http://localhost:5173";
     const kanban = await serveKanban(page, request, base);
