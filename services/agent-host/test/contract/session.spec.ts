@@ -273,7 +273,7 @@ describe("SessionManager", () => {
     expect(revived).toEqual([conv.id]);
   });
 
-  it("prompt() threads priority + interrupt policy through to the bridge (job-completion watcher path)", async () => {
+  it("prompt() threads priority + interrupt policy through to the bridge", async () => {
     const optsSeen: Array<{ priority?: number; interrupt?: string } | undefined> = [];
     const bridgeFactory = () =>
       ({
@@ -290,8 +290,7 @@ describe("SessionManager", () => {
     const sessions = createSessionManager({ provisioner: fakeProvisioner(), store: inMemoryStore(), bridgeFactory });
     const conv = await sessions.start("thread-1");
 
-    // The watcher injects with a priority and the "thinking" policy so it preempts idle thinking but never kills an in-flight tool call.
-    await sessions.prompt(conv.id, "[System] job x finished", undefined, 10, "thinking");
+    await sessions.prompt(conv.id, "a clarification", undefined, 10, "thinking");
 
     expect(optsSeen.at(-1)).toEqual({ priority: 10, interrupt: "thinking" });
   });
