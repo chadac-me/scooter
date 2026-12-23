@@ -9,7 +9,7 @@
  */
 
 import { type APIRequestContext, type Page } from "@playwright/test";
-import { test, expect } from "./fixtures.js";
+import { assertNoHorizontalScroll, expect, PHONE, shot, test } from "./fixtures.js";
 import { fastOnly } from "./target.js";
 
 const STAGES = ["Design", "In progress", "Review", "Done"];
@@ -708,6 +708,109 @@ fastOnly("the kanban broker routes are stubbed in the browser")("kanban /boards 
     await page.getByRole("menuitem", { name: "Edit board" }).click();
     await expect(page.getByTestId("kanban-edit-stages")).toBeVisible();
     await expect(page.getByTestId("kanban-tags")).toBeVisible();
+  });
+
+  test("on a phone Home's My work links to Boards, and the board fits the screen", async ({ page, request, baseURL }) => {
+    const kanban = await serveKanban(page, request, baseURL ?? "http://localhost:5173");
+    const name = `e2e-board-home-${Date.now()}`;
+    await kanban.board(name);
+    await page.setViewportSize(PHONE);
+
+    await page.goto("/");
+    const boards = page.getByTestId("home-work-boards");
+    await expect(boards).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("nav-view-boards")).not.toBeInViewport();
+    await boards.click();
+    await page.waitForURL((u) => u.pathname === "/boards");
+    await expect(page.getByTestId("tab-home")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("kanban-board-link").filter({ hasText: name })).toBeVisible({ timeout: 20_000 });
+    await shot(page, "kanban boards phone");
+    await assertNoHorizontalScroll(page, "boards");
+
+    // The board sits between the header and the tab bar; its lanes scroll inside their strip.
+    await page.getByTestId("kanban-board-link").filter({ hasText: name }).click();
+    await expect(page.getByTestId("kanban-lane")).toHaveCount(STAGES.length, { timeout: 20_000 });
+    await assertNoHorizontalScroll(page, "board");
+    const view = await page.getByTestId("contrib-view").boundingBox();
+    const bar = await page.getByTestId("tab-bar").boundingBox();
+    expect((view?.y ?? 0) + (view?.height ?? 0)).toBeLessThanOrEqual((bar?.y ?? 0) + 1);
+    await shot(page, "kanban board phone");
+  });
+
+  test("on a phone a long press lifts a card, and dragging it to the strip's edge pages to a later stage", async ({
+    chat,
+    page,
+    request,
+    baseURL,
+  }) => {
+    const base = baseURL ?? "http://localhost:5173";
+    const kanban = await serveKanban(page, request, base);
+    const board = await kanban.board(`e2e-board-touch-${Date.now()}`);
+    const [design, , review] = board.stages;
+    await chat.open();
+    await chat.send("drag me with a finger");
+    await chat.waitForReply(/dummy agent/i);
+    await expect.poll(() => threadId(page)).not.toBeNull();
+    const id = threadId(page)!;
+    await request.put(`${base}/conversations/${id}/folder`, { data: { folderId: design.id } });
+
+    await page.setViewportSize(PHONE);
+    await page.goto(`/boards/${board.folder}`);
+    const card = page.locator(`[data-testid="kanban-card"][data-conversation-id="${id}"]`);
+    await expect(lane(page, design.id).locator(card)).toHaveCount(1, { timeout: 20_000 });
+
+    // Real touch input through CDP, so the browser's own pan handling is in play.
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", x: number, y: number) =>
+      cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
+    const box = (await card.boundingBox())!;
+    const y = box.y + box.height / 2;
+    await touch("touchStart", box.x + box.width / 2, y);
+    await expect(page.getByTestId("touch-drag-ghost")).toBeVisible();
+    await expect(card).toHaveAttribute("data-touch-dragging", "true");
+
+    // Holding at the right edge scrolls the strip until Review is under the finger's way back.
+    for (let x = box.x + box.width / 2; x < PHONE.width - 4; x += 20) await touch("touchMove", x, y);
+    await touch("touchMove", PHONE.width - 4, y);
+    // Checked every frame: the strip keeps scrolling while the finger stays at the edge.
+    await page.waitForFunction((col) => document.querySelector(`[data-column="${col}"]`)!.getBoundingClientRect().x < 150, review.id, { polling: "raf" });
+    await expect(card).toHaveAttribute("data-touch-dragging", "true");
+    await touch("touchMove", 200, y);
+    await expect(lane(page, review.id)).toHaveAttribute("data-drop-hover", "true");
+    await shot(page, "kanban touch drag over a stage");
+    await touch("touchEnd", 200, y);
+
+    await expect(page.getByTestId("touch-drag-ghost")).toHaveCount(0);
+    await expect(lane(page, review.id).locator(card)).toHaveCount(1);
+    await expect.poll(() => kanban.puts.map((p) => [p.id, p.body.column])).toEqual([[id, review.id]]);
+    await expect.poll(() => filedIn(request, base, id)).toBe(review.id);
+    await expect(page.getByTestId("kanban-chat")).toBeHidden();
+  });
+
+  test("on a phone a touch that moves before the long press scrolls instead of lifting the card", async ({ chat, page, request, baseURL }) => {
+    const base = baseURL ?? "http://localhost:5173";
+    const kanban = await serveKanban(page, request, base);
+    const board = await kanban.board(`e2e-board-scroll-${Date.now()}`);
+    await chat.open();
+    await chat.send("only scroll past me");
+    await chat.waitForReply(/dummy agent/i);
+    await expect.poll(() => threadId(page)).not.toBeNull();
+    const id = threadId(page)!;
+    await request.put(`${base}/conversations/${id}/folder`, { data: { folderId: board.stages[0].id } });
+
+    await page.setViewportSize(PHONE);
+    await page.goto(`/boards/${board.folder}`);
+    const card = page.locator(`[data-testid="kanban-card"][data-conversation-id="${id}"]`);
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    const cdp = await page.context().newCDPSession(page);
+    const box = (await card.boundingBox())!;
+    const y = box.y + box.height / 2;
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 300, y, id: 1 }] });
+    for (const x of [280, 240, 200, 160]) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y, id: 1 }] });
+    await page.waitForTimeout(500);
+    await expect(page.getByTestId("touch-drag-ghost")).toHaveCount(0);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    expect(kanban.puts).toEqual([]);
   });
 
   test("a blocked card shows how many cards it waits on", async ({ chat, page, request, baseURL }) => {

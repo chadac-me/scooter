@@ -33,6 +33,7 @@ import { attachStickToBottom } from "@/src/stickToBottom";
 import { useRenaming } from "@/src/sessions";
 import { useInComposer, useTypingElsewhere } from "@/src/typingElsewhere";
 import { useComposerDraft } from "@/src/composerDraft";
+import { isPhone } from "@/src/mobileNav";
 import { embedded, useDocumentFocused } from "@/src/documentFocus";
 import { cn } from "@/lib/utils";
 import {
@@ -185,10 +186,33 @@ function useStickToBottom() {
   }, [hasMessages, store]);
 }
 
+/**
+ * How much of the layout viewport the on-screen keyboard covers. Browsers that only shrink the
+ * visual viewport (iOS Safari, Chrome's default) leave an h-dvh layout behind the keyboard, so
+ * the thread pads its bottom by this much to keep the composer above it.
+ */
+function useKeyboardInset(): number {
+  const [inset, setInset] = useState(0);
+  useEffect(() => {
+    const vv = globalThis.visualViewport;
+    if (!vv) return;
+    // Desktop pinch-zoom shrinks the visual viewport too; only a phone has an on-screen keyboard.
+    const update = () => setInset(isPhone() ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0);
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, []);
+  return inset;
+}
+
 const ThreadRoot: FC<{ isEmpty: boolean }> = ({ isEmpty }) => {
   const { Welcome = ThreadWelcome } = useContext(ThreadComponentsContext);
   useStickToBottom();
   useLoadOlderOnScroll();
+  const keyboardInset = useKeyboardInset();
 
   return (
     <ThreadPrimitive.Root
@@ -200,6 +224,7 @@ const ThreadRoot: FC<{ isEmpty: boolean }> = ({ isEmpty }) => {
         ["--composer-bg" as string]: "var(--color-card)",
         ["--composer-radius" as string]: "1.5rem",
         ["--composer-padding" as string]: "8px",
+        paddingBottom: keyboardInset || undefined,
       }}
     >
       <ThreadPrimitive.Viewport
@@ -208,12 +233,12 @@ const ThreadRoot: FC<{ isEmpty: boolean }> = ({ isEmpty }) => {
         autoScroll
         data-slot="aui_thread-viewport"
         // No `scroll-smooth`, because useStickToBottom's instant pins would fight a CSS scroll animation.
-        className="relative flex flex-1 flex-col overflow-x-auto overflow-y-scroll"
+        className="relative flex min-h-0 flex-1 flex-col overflow-x-auto overflow-y-scroll overscroll-y-contain"
       >
         <div
           className={cn(
             // min-h-full keeps scrollHeight equal to the real content height, which assistant-ui's isAtBottom check depends on.
-            "mx-auto flex min-h-full w-full max-w-(--thread-max-width) flex-col px-4 pt-4",
+            "mx-auto flex min-h-full w-full min-w-0 max-w-(--thread-max-width) flex-col px-4 pt-4 phone:px-3",
             isEmpty && "justify-center",
           )}
         >
@@ -227,7 +252,7 @@ const ThreadRoot: FC<{ isEmpty: boolean }> = ({ isEmpty }) => {
 
           <div
             data-slot="aui_message-group"
-            className="mb-14 flex flex-col gap-y-6 empty:hidden"
+            className="mb-14 flex min-w-0 flex-col gap-y-6 empty:hidden"
           >
             <ThreadPrimitive.Messages>{renderMessage}</ThreadPrimitive.Messages>
             {/* Messages sent mid-run, shown faded at the tail until the agent picks them up. */}
@@ -238,7 +263,8 @@ const ThreadRoot: FC<{ isEmpty: boolean }> = ({ isEmpty }) => {
           <ThreadPrimitive.ViewportFooter
             className={cn(
               // The sticky footer must match the chat surface and stay opaque over the messages scrolling under it.
-              "aui-thread-viewport-footer bg-chat flex flex-col gap-4 overflow-visible pb-4 md:pb-6",
+              // The safe-area inset keeps the composer clear of a phone's home indicator.
+              "aui-thread-viewport-footer bg-chat flex flex-col gap-4 overflow-visible pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-6",
               !isEmpty &&
                 "sticky bottom-0 mt-auto rounded-t-(--composer-radius)",
             )}
@@ -442,7 +468,7 @@ const ComposerSendOrStop: FC<{ onSend: () => void }> = ({ onSend }) => {
         type="button"
         variant="default"
         size="icon"
-        className="aui-composer-cancel size-7 rounded-full"
+        className="aui-composer-cancel size-7 phone:size-10 rounded-full"
         aria-label="Stop generating"
         data-testid="composer-stop"
         onClick={() => void cancel()}
@@ -459,7 +485,7 @@ const ComposerSendOrStop: FC<{ onSend: () => void }> = ({ onSend }) => {
         type="button"
         variant="default"
         size="icon"
-        className="aui-composer-send size-7 rounded-full"
+        className="aui-composer-send size-7 phone:size-10 rounded-full"
         aria-label="Send message"
       >
         <ArrowUpIcon className="aui-composer-send-icon size-4.5" />
@@ -500,7 +526,7 @@ const AssistantMessage: FC = () => {
       <div
         data-slot="aui_assistant-message-content"
         // The contain-intrinsic-size value is load-bearing for layout; check for regressions before changing it.
-        className="text-foreground px-2 leading-relaxed wrap-break-word [contain-intrinsic-size:auto_24px] [content-visibility:auto]"
+        className="text-foreground min-w-0 px-2 leading-relaxed wrap-break-word [contain-intrinsic-size:auto_24px] [content-visibility:auto]"
       >
         <MessagePrimitive.GroupedParts
           groupBy={groupPartByType({

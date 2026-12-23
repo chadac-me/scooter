@@ -6,7 +6,7 @@
 // from /kanban/user/boards. Each lane shows its most recent cards, more as it scrolls, read
 // with POST /kanban/user/boards/<id>/cards and again when kanban pushes a change to them. Moving a card files the
 // conversation in the stage, then tells it as the user.
-import { type CSSProperties, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ComponentProps, type CSSProperties, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { DropdownMenu } from "radix-ui";
 import {
   ArrowLeft,
@@ -53,6 +53,7 @@ import {
   useFolders,
   useOpenConversation,
   usePendingApprovals,
+  useTouchDrag,
   useViewRoute,
   type ViewConversation,
   type ViewFolder,
@@ -66,6 +67,24 @@ const CARD_TABS: Array<[CardTab, string]> = [
   ["session", "Session"],
   ["approvals", "Approvals"],
 ];
+
+/** A card; a long press drags it to a stage on touch, as the HTML5 drag does for the mouse. */
+function CardItem({
+  cardId,
+  touchEnabled,
+  onTouchDrop,
+  ...props
+}: ComponentProps<"li"> & { cardId: string; touchEnabled: boolean; onTouchDrop: (column: string) => void }) {
+  const touch = useTouchDrag({
+    payload: () => cardId,
+    enabled: touchEnabled,
+    onDrop: (_, target) => {
+      const column = target.dataset.column;
+      if (column) onTouchDrop(column);
+    },
+  });
+  return <li {...props} {...touch} />;
+}
 
 /** The card panel's tabs: its chat, its card, and the chat page's Session and Approvals. */
 function CardTabs({ shown, open, select }: { shown: CardTab; open: boolean; select: (t: CardTab) => void }) {
@@ -643,12 +662,12 @@ function BoardList({
     setBusy(false);
   };
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-6" data-testid="kanban-boards">
+    <div className="mx-auto max-w-3xl space-y-6 p-6 phone:p-4" data-testid="kanban-boards">
       <h1 className="text-xl font-semibold">Boards</h1>
       {boards.length === 0 ? (
         <EmptyState title="No boards yet." description="Start one below, then file conversations into its stages." />
       ) : (
-        <ul className="grid gap-3 sm:grid-cols-2">
+        <ul className="grid gap-3 sm:grid-cols-2 phone:grid-cols-1 phone:gap-0 phone:divide-y phone:overflow-hidden phone:rounded-md phone:border">
           {boards.map(({ folder: b, count: cards }) => (
             <li key={b.id}>
               <button
@@ -656,7 +675,7 @@ function BoardList({
                 data-testid="kanban-board-link"
                 data-folder-id={b.id}
                 onClick={() => open(b.id)}
-                className="w-full rounded-lg border bg-card p-4 text-start hover:bg-accent/50"
+                className="w-full rounded-lg border bg-card p-4 text-start hover:bg-accent/50 phone:rounded-none phone:border-0 phone:px-3 phone:py-2.5"
               >
                 <div className="font-medium">{b.name}</div>
                 <div className="mt-1 text-xs text-muted-foreground">
@@ -1482,6 +1501,8 @@ function Board({
         <div
           className={cn(
             "flex min-h-0 min-w-0 flex-1 gap-3 overflow-x-auto p-4 max-md:snap-x max-md:snap-mandatory max-md:scroll-px-4",
+            // Snapping would undo each auto-scroll step of a touch drag; it pages again on release.
+            "has-[[data-touch-dragging]]:snap-none",
             // Phones show the open card instead of the lanes.
             showing && "max-md:hidden",
           )}
@@ -1492,6 +1513,7 @@ function Board({
               data-testid="kanban-lane"
               data-column={col.id}
               aria-label={col.label}
+              data-drop-target={isNew(col.id) ? undefined : "stage"}
               onDragOver={(e) => {
                 // A draft stage has no folder to file into yet.
                 if (!dragging || isNew(col.id)) return;
@@ -1506,11 +1528,12 @@ function Board({
                 if (id) requestMove(id, col.id, dropAt?.column === col.id ? dropAt.before : undefined);
               }}
               className={cn(
-                "flex w-64 shrink-0 flex-col rounded-lg bg-muted/40 max-md:w-[85vw] max-md:snap-start",
+                "flex w-64 shrink-0 flex-col rounded-md border bg-muted/40 max-md:w-[85vw] max-md:snap-start",
+                "data-[drop-hover=true]:ring-2 data-[drop-hover=true]:ring-primary/50",
                 dropAt?.column === col.id && !dropAt.before && "ring-2 ring-primary/50",
               )}
             >
-              <header className="flex items-center justify-between gap-1 px-3 py-2 text-sm font-medium">
+              <header className="flex items-center justify-between gap-1 px-3 py-2 text-sm font-medium phone:rounded-t-md phone:border-b phone:bg-muted/60 phone:font-semibold">
                 <span className="truncate">{col.label}</span>
                 {editing ? (
                   <span className="flex shrink-0 items-center" data-testid="kanban-stage-tools">
@@ -1605,8 +1628,11 @@ function Board({
                   const cardTags = tagsOf(conv.id);
                   const open = showing && conv.id === openId;
                   return (
-                    <li
+                    <CardItem
                       key={conv.id}
+                      cardId={conv.id}
+                      touchEnabled={tagging !== conv.id && !editing}
+                      onTouchDrop={(column) => requestMove(conv.id, column)}
                       data-testid="kanban-card"
                       data-conversation-id={conv.id}
                       data-open={open || undefined}
@@ -1637,6 +1663,7 @@ function Board({
                         open && "ring-2 ring-primary",
                         waiting.length > 0 && "border-dashed bg-muted/40",
                         dragging === conv.id && "opacity-50",
+                        "data-[touch-dragging=true]:opacity-50 [-webkit-touch-callout:none] [@media(hover:none)]:select-none",
                         dropAt?.before === conv.id && "border-t-2 border-t-primary",
                       )}
                     >
@@ -1726,7 +1753,7 @@ function Board({
                           </span>
                         )}
                       </div>
-                    </li>
+                    </CardItem>
                   );
                 })}
                 {(counts[col.id] ?? 0) > (lanes[col.id]?.length ?? 0) && (
