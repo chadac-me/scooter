@@ -43,5 +43,6 @@ describe("subscription labels", () => {
   it("tags delivery, once, implicit and a pending wait", () => {
     expect(subscriptionTags(sub({ delivery: "off" }))).toEqual(["muted", "auto"]);
     expect(subscriptionTags(sub({ createdBy: "agent", once: true, deadlineAt: 1_800_000 }), 0)).toEqual(["wake", "once", "waiting 30m"]);
+    expect(subscriptionTags(sub({ createdBy: "agent", interrupt: true }))).toEqual(["wake", "interrupts"]);
   });
 });

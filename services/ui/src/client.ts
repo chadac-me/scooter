@@ -1204,6 +1204,8 @@ export interface Subscription {
   resource: string;
   /** "off" is a muted implicit subscription. */
   delivery: "wake" | "inbox" | "off";
+  /** Its turns pre-empt the running one. */
+  interrupt?: boolean;
   once: boolean;
   createdBy: "agent" | "implicit";
   expiresAt?: number;

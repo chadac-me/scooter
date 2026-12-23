@@ -34,6 +34,7 @@ function describeSub(s: Subscription, now: number): string {
   const parts = [`${s.id}: ${s.topic}${s.resource ? ` on ${s.resource}` : ""}`];
   if (Object.keys(s.filter).length) parts.push(`filter ${JSON.stringify(s.filter)}`);
   parts.push(s.delivery === "off" ? "muted" : s.delivery);
+  if (s.interrupt && s.delivery === "wake") parts.push("interrupts");
   if (s.once) parts.push("once");
   if (s.createdBy === "implicit") parts.push("implicit");
   if (s.expiresAt !== undefined) parts.push(`expires in ${formatDuration(Math.max(0, s.expiresAt - now))}`);
@@ -66,6 +67,7 @@ export interface SubscribeArgs {
   resource?: string;
   filter?: Record<string, string>;
   delivery?: Delivery;
+  interrupt?: boolean;
   once?: boolean;
   expires_in?: string;
   timeout?: string;
@@ -135,6 +137,7 @@ export async function handleSubscribe(w: NotifyToolsWiring, conversationId: stri
     ? {
         ...existing,
         delivery: args.delivery ?? (existing.delivery === "off" ? "wake" : existing.delivery),
+        interrupt: args.interrupt ?? existing.interrupt,
         once: args.once ?? existing.once,
         expiresAt: expiresMs !== undefined ? now + expiresMs : existing.expiresAt,
       }
@@ -142,6 +145,7 @@ export async function handleSubscribe(w: NotifyToolsWiring, conversationId: stri
         ...key,
         kind,
         delivery: args.delivery ?? "wake",
+        interrupt: args.interrupt,
         once: args.once ?? false,
         createdBy: "agent",
         expiresAt: now + (expiresMs ?? SUBSCRIPTION_TTL_MS),
@@ -235,7 +239,8 @@ export function registerNotifyTools(server: McpServer, w: NotifyToolsWiring, con
       title: "Subscribe to events, optionally waiting",
       description:
         "Subscribe to an event topic and return immediately. Matching events arrive as a new turn (delivery " +
-        '"wake") or only in your inbox ("inbox"). Re-subscribing with the same topic, resource and filter ' +
+        '"wake") or only in your inbox ("inbox"). A new turn waits for the one in progress to end, unless ' +
+        'interrupt is set. Re-subscribing with the same topic, resource and filter ' +
         "updates that subscription, e.g. to turn an implicit one to inbox. Pass timeout (e.g. \"30m\", max 24h) " +
         "to also wait: END YOUR TURN after the call and you'll be woken by the first match or when the timeout " +
         'passes. Don\'t poll or sleep. With only a timeout, it is a plain timer ("wake me in 10m"). Background ' +
@@ -246,6 +251,10 @@ export function registerNotifyTools(server: McpServer, w: NotifyToolsWiring, con
         resource: z.string().optional().describe("What the event is about, e.g. job:<id> or github:repo:<owner>/<repo>."),
         filter: z.record(z.string()).optional().describe("Data fields that must equal (or glob-match) these values."),
         delivery: z.enum(["wake", "inbox"]).optional().describe('"wake" (default) starts a turn; "inbox" only stores it.'),
+        interrupt: z
+          .boolean()
+          .optional()
+          .describe('With "wake": cut the turn in progress short at its next tool boundary instead of waiting for it to end. Off by default.'),
         once: z.boolean().optional().describe("Remove the subscription after its first event."),
         expires_in: z.string().optional().describe('How long the subscription lasts (default "7d").'),
         timeout: z.string().optional().describe('Also wait up to this long, e.g. "30m" (max "24h"), then end your turn.'),

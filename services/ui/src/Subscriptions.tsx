@@ -23,6 +23,7 @@ export function subscriptionLabel(s: Subscription): string {
 /** Short state words: wake / inbox / muted, once, waiting. */
 export function subscriptionTags(s: Subscription, now = Date.now()): string[] {
   const tags = [s.delivery === "off" ? "muted" : s.delivery];
+  if (s.interrupt && s.delivery === "wake") tags.push("interrupts");
   if (s.once) tags.push("once");
   if (s.createdBy === "implicit") tags.push("auto");
   if (s.deadlineAt !== undefined) tags.push(`waiting ${Math.max(1, Math.round((s.deadlineAt - now) / 60_000))}m`);

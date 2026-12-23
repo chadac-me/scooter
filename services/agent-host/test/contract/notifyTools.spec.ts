@@ -56,6 +56,18 @@ describe("subscription tools", () => {
     expect(s).toMatchObject({ kind: "scope", delivery: "wake", expiresAt: 1_000 + SUBSCRIPTION_TTL_MS });
   });
 
+  it("pre-empts the running turn only for a subscription that asks", async () => {
+    const w = wiring();
+    await handleSubscribe(w, "c1", { topic: "github.push", resource: "github:repo:o/r" });
+    expect((await w.bus.store.listSubscriptions("c1", 1_000))[0].interrupt).toBeUndefined();
+    await handleSubscribe(w, "c1", { topic: "github.push", resource: "github:repo:o/r", interrupt: true });
+    expect((await w.bus.store.listSubscriptions("c1", 1_000))[0].interrupt).toBe(true);
+    expect(text(await handleListSubscriptions(w, "c1"))).toContain("wake, interrupts");
+    // Re-subscribing without it keeps the choice.
+    await handleSubscribe(w, "c1", { topic: "github.push", resource: "github:repo:o/r", once: true });
+    expect((await w.bus.store.listSubscriptions("c1", 1_000))[0].interrupt).toBe(true);
+  });
+
   it("rejects unknown topics, wrong resources and unsupported filters", async () => {
     const w = wiring();
     expect((await handleSubscribe(w, "c1", { topic: "nope" })).isError).toBe(true);

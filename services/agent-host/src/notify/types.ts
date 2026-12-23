@@ -42,6 +42,8 @@ export interface Subscription {
   filter: Record<string, string>;
   /** "off" mutes an implicit subscription. */
   delivery: Delivery | "off";
+  /** A "wake" turn pre-empts the running turn at its next tool boundary, not after it. */
+  interrupt?: boolean;
   once: boolean;
   createdBy: "agent" | "implicit";
   createdAt: number;
@@ -65,6 +67,8 @@ export interface Notification {
   data: Record<string, unknown>;
   authoredBy?: AuthorRef[];
   delivery: Delivery;
+  /** From its subscription. */
+  interrupt?: boolean;
   createdAt: number;
   deliveredAt?: number;
   seenAt?: number;

@@ -174,6 +174,7 @@ export const conversationSubscriptions = pgTable("conversation_subscriptions", {
 	kind: text().notNull(),
 	filter: jsonb().default({}).notNull(),
 	delivery: text().notNull(),
+	interrupt: boolean().default(false).notNull(),
 	once: boolean().default(false).notNull(),
 	createdBy: text("created_by").notNull(),
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
@@ -206,6 +207,7 @@ export const conversationNotifications = pgTable("conversation_notifications", {
 	data: jsonb().default({}).notNull(),
 	authoredBy: jsonb("authored_by"),
 	delivery: text().notNull(),
+	interrupt: boolean().default(false).notNull(),
 	dedupeKey: text("dedupe_key"),
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdAt: bigint("created_at", { mode: "number" }).notNull(),

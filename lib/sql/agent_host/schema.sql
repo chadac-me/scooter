@@ -382,6 +382,7 @@ CREATE TABLE "conversation_subscriptions" (
   "kind"            text    NOT NULL CHECK ("kind" IN ('linked', 'scope')),
   "filter"          jsonb   NOT NULL DEFAULT '{}',
   "delivery"        text    NOT NULL CHECK ("delivery" IN ('wake', 'inbox', 'off')), -- off: a muted implicit one
+  "interrupt"       boolean NOT NULL DEFAULT false, -- a wake turn pre-empts the running one
   "once"            boolean NOT NULL DEFAULT false,
   "created_by"      text    NOT NULL CHECK ("created_by" IN ('agent', 'implicit')),
   "created_at"      bigint  NOT NULL, -- epoch ms
@@ -408,6 +409,7 @@ CREATE TABLE "conversation_notifications" (
   "data"            jsonb  NOT NULL DEFAULT '{}',
   "authored_by"     jsonb  NULL,
   "delivery"        text   NOT NULL CHECK ("delivery" IN ('wake', 'inbox')),
+  "interrupt"       boolean NOT NULL DEFAULT false, -- copied from its subscription
   "dedupe_key"      text   NULL,
   "created_at"      bigint NOT NULL, -- epoch ms
   "claimed_until"   bigint NULL,     -- lease while a delivery is in flight
