@@ -1,7 +1,7 @@
 /** What the current conversation listens for, with its unread count. */
 
 import { useCallback, useEffect, useState } from "react";
-import { BellOff, ChevronDown, ChevronRight, X } from "lucide-react";
+import { BellOff, ChevronRight, X } from "lucide-react";
 
 import { loadSubscriptions, unsubscribe, type Subscription } from "./client.js";
 import { useSessions } from "./sessions.js";
@@ -43,27 +43,28 @@ export function SubscriptionsPanel({
   if (subscriptions.length === 0) return null;
   const active = subscriptions.filter((s) => s.delivery !== "off").length;
   return (
-    <div className="border-t text-sm" data-testid="subscriptions">
+    <div className="border-t border-sidebar-border px-2 py-2 text-sm" data-testid="subscriptions">
       <Button
         variant="ghost"
-        size="sm"
-        className="w-full justify-between text-muted-foreground"
+        size="xs"
+        // GitHub list-group heading, the same as the sidebar's Starred / Recent headers.
+        className="w-full justify-start gap-1.5 px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground"
         onClick={() => setOpen(!open)}
         data-testid="subscriptions-toggle"
         aria-expanded={open}
       >
+        <ChevronRight aria-hidden className={"size-3.5 shrink-0 transition-transform " + (open ? "rotate-90" : "")} />
         <span>
           Subscriptions ({active}){unread > 0 ? ` · ${unread} unread` : ""}
         </span>
-        {open ? <ChevronDown aria-hidden className="size-3.5" /> : <ChevronRight aria-hidden className="size-3.5" />}
       </Button>
       {open && (
-        <ul className="px-2 pb-2">
+        <ul className="mt-1 flex flex-col gap-px">
           {subscriptions.map((s) => (
             <li
               key={s.id}
               data-testid="subscription"
-              className={`group flex items-center gap-2 rounded px-2 py-1 hover:bg-accent ${s.delivery === "off" ? "opacity-60" : ""}`}
+              className={`group flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-sidebar-accent/60 ${s.delivery === "off" ? "opacity-60" : ""}`}
               title={`${s.id}: ${subscriptionLabel(s)}`}
             >
               {s.delivery === "off" ? (

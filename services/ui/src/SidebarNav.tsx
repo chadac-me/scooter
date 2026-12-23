@@ -104,11 +104,13 @@ function NavLink({ testId, anchor, icon, label, active, onClick, badge }: NavLin
         onClick();
       }}
       className={cn(
-        "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
-        active && "bg-sidebar-accent font-medium text-foreground",
+        "relative flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-foreground/80 hover:bg-sidebar-accent/60 hover:text-foreground",
+        // NavList's current item: filled, with a brand bar hung just outside its left edge.
+        active &&
+          "bg-sidebar-accent font-medium text-foreground before:absolute before:inset-y-1 before:-left-2 before:w-0.5 before:rounded-full before:bg-brand",
       )}
     >
-      <span className="flex size-4 shrink-0 items-center justify-center [&_svg]:size-4" aria-hidden>
+      <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground [&_svg]:size-4" aria-hidden>
         {icon}
       </span>
       <span className="min-w-0 truncate">{label}</span>
@@ -137,9 +139,9 @@ function AttentionLink({ active }: { active: boolean }) {
 export function SidebarNavView({ views, current }: { views: Record<string, ContribView>; current?: string }) {
   const listed = navViews(views);
   return (
-    <nav aria-label="Views" data-testid="sidebar-nav" className="flex flex-col gap-0.5 px-2 pb-2">
+    <nav aria-label="Views" data-testid="sidebar-nav" className="flex flex-col gap-px px-3 pb-3">
       {listed.length > 0 && (
-        <div data-tour="nav.views" className="flex flex-col gap-0.5">
+        <div data-tour="nav.views" className="flex flex-col gap-px">
           {listed.map(([id, v]) => (
             <NavLink
               key={id}

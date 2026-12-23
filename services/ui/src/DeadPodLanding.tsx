@@ -6,14 +6,17 @@
  * so this brief spinner is the only takeover.
  */
 
+import { Loader2Icon } from "lucide-react";
+
+/** GitHub's blankslate: centred muted icon, semibold title, one muted line. */
 export function StartingPodLanding() {
   return (
     <div
       data-testid="starting-pod-landing"
-      className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center"
+      className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center"
     >
-      <div className="h-6 w-6 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-primary" aria-hidden />
-      <h2 className="text-lg font-medium">Starting the conversation…</h2>
+      <Loader2Icon className="mb-2 size-8 animate-spin text-muted-foreground" aria-hidden />
+      <h2 className="text-xl font-semibold">Starting the conversation…</h2>
       <p className="max-w-md text-sm text-muted-foreground">
         Bringing the sandbox back up — this takes a few seconds.
       </p>

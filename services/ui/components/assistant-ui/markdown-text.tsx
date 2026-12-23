@@ -135,7 +135,7 @@ const MarkdownImage: FC<{ src?: string | Blob; alt?: string }> = ({ src, alt }) 
         </span>
         <button
           type="button"
-          className="text-primary hover:text-primary/80 shrink-0 font-medium underline underline-offset-2"
+          className="text-brand hover:text-brand/80 shrink-0 font-medium underline underline-offset-2"
           onClick={() => remoteImageConsent.allow(verdict.src)}
         >
           Load image
@@ -224,7 +224,7 @@ const baseComponents: Parameters<typeof memoizeMarkdownComponents>[0] = {
   a: ({ className, ...props }) => (
     <a
       className={cn(
-        "aui-md-a text-primary hover:text-primary/80 underline underline-offset-2",
+        "aui-md-a text-brand hover:text-brand/80 underline underline-offset-2",
         className,
       )}
       {...props}

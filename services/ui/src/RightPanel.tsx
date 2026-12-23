@@ -22,7 +22,7 @@ import { PanelSection } from "./PanelSection.js";
 import { contribPanels } from "./contribManifest.js";
 import { ContribPanelBody } from "./contribPanels.js";
 import { useCurrentUser, useSessions } from "./sessions.js";
-import { Button } from "@/components/ui/button";
+import { Counter, UnderlineNav, UnderlineNavItem } from "@/components/ui/underline-nav";
 import { cn } from "@/lib/utils";
 
 function TabButton({
@@ -43,37 +43,20 @@ function TabButton({
   anchor: string;
 }) {
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      role="tab"
-      aria-selected={active}
+    <UnderlineNavItem
+      active={active}
       data-testid={`right-panel-tab-${label.toLowerCase()}`}
       data-tour={anchor}
       onClick={onClick}
-      className={cn(
-        "flex-1 rounded-none border-b-2",
-        active
-          ? "border-foreground font-medium text-foreground"
-          : "border-transparent text-muted-foreground hover:bg-transparent hover:text-foreground"
-      )}
+      className="flex-1 justify-center"
     >
       {label}
       {count > 0 && (
-        <span
-          data-testid={`right-panel-badge-${label.toLowerCase()}`}
-          data-alert={alert ? "true" : undefined}
-          className={
-            "inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs " +
-            (alert
-              ? "bg-destructive font-semibold text-white dark:bg-destructive/60"
-              : "bg-muted text-muted-foreground")
-          }
-        >
+        <Counter data-testid={`right-panel-badge-${label.toLowerCase()}`} alert={alert}>
           {count}
-        </span>
+        </Counter>
       )}
-    </Button>
+    </UnderlineNavItem>
   );
 }
 
@@ -178,7 +161,7 @@ export function RightPanel() {
       data-testid="right-panel"
       aria-label="Session and approvals"
     >
-      <div className="flex border-b" role="tablist">
+      <UnderlineNav className="gap-0 px-0">
         {/* Mobile-only: dismiss the drawer (backdrop tap also closes it). */}
         <button
           type="button"
@@ -204,7 +187,7 @@ export function RightPanel() {
           anchor="panel.approvals"
           alert // a pending approval is a gate, so its badge is red
         />
-      </div>
+      </UnderlineNav>
 
       <div className="flex-1 overflow-y-auto px-4 py-3">
         {/* Session stays mounted while hidden, so contrib sections keep their counts. */}

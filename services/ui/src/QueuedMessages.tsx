@@ -86,7 +86,7 @@ function QueuedMessageRow({ m }: { m: QueuedMessage }) {
             {priority && (
               <span
                 data-testid="queued-priority-pill"
-                className="mr-1.5 rounded bg-warning/20 px-1 py-0.5 text-[10px] font-medium uppercase tracking-wide text-warning"
+                className="mr-1.5 rounded-full border border-warning/50 px-1.5 py-px text-xs font-medium text-warning"
               >
                 Priority
               </span>

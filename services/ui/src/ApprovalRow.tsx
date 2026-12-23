@@ -4,10 +4,13 @@
  * open it.
  */
 
+import * as React from "react";
 import { useState } from "react";
-import { ChevronDown, ChevronRight, Lock } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleAlert, Lock, ShieldQuestion } from "lucide-react";
 
+import { BoxHeader, BoxRow } from "@/components/ui/box";
 import { Button } from "@/components/ui/button";
+import { Counter } from "@/components/ui/underline-nav";
 import { cn } from "@/lib/utils";
 import {
   DEFAULT_OPTIONS,
@@ -29,6 +32,7 @@ export function ApprovalRow({ req, nested = false }: { req: InboxRequest; nested
   const isPrivate = conv?.visibility === "private";
   // Others can't open a private conversation, so don't offer a link that would refuse them.
   const canOpen = conv && (!isPrivate || req.mine);
+  const Icon = soon ? CircleAlert : ShieldQuestion;
 
   const answer = async (o: InboxOption) => {
     setBusy(o.optionId);
@@ -44,84 +48,113 @@ export function ApprovalRow({ req, nested = false }: { req: InboxRequest; nested
   };
 
   return (
-    <li className="rounded-lg border bg-card" data-testid="approval-row" data-request-id={req.requestId}>
-      <div className="flex flex-col gap-3 p-3 desk:flex-row desk:items-start">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start gap-2">
-            <span className="mt-0.5 shrink-0 rounded bg-muted px-1.5 text-xs text-muted-foreground">{req.contrib}</span>
-            <p className="min-w-0 whitespace-pre-wrap break-words text-sm">{req.message}</p>
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            {!nested && (
-              <span title={req.ownerEmail ?? req.owner}>{req.mine ? "You" : (req.ownerName ?? req.ownerEmail ?? req.owner)}</span>
-            )}
-            {!nested && isPrivate && (
-              <span className="inline-flex items-center gap-1 rounded bg-muted px-1.5 text-foreground">
-                <Lock className="size-3" aria-hidden /> Private
-              </span>
-            )}
-            {!nested &&
-              conv &&
-              (canOpen ? (
-                <button type="button" className="underline-offset-2 hover:underline" onClick={() => openInChat(conv.id)}>
-                  “{conv.title}”
-                </button>
-              ) : (
-                <span>“{conv.title}”</span>
-              ))}
-            {!nested && conv?.origin && <span>{conv.origin}</span>}
-            <span>
-              Waiting {shortSpan(now - req.createdAt)}
-              {req.expiresAt !== null && (
-                <>
-                  {" · "}
-                  <span className={cn(soon && "text-destructive")}>expires in {shortSpan(req.expiresAt - now)}</span>
-                </>
+    <BoxRow
+      interactive
+      role="listitem"
+      className={cn(nested && "px-3 py-2.5")}
+      data-testid="approval-row"
+      data-request-id={req.requestId}
+    >
+      <Icon className={cn("mt-0.5 size-4 shrink-0", soon ? "text-destructive" : "text-muted-foreground")} aria-hidden />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-4">
+          <div className="min-w-0 flex-1">
+            <p className="whitespace-pre-wrap break-words font-semibold">{req.message}</p>
+            <MetaLine className="mt-1">
+              <span className="rounded-md bg-muted px-1.5 text-foreground">{req.contrib}</span>
+              {!nested && (
+                <span title={req.ownerEmail ?? req.owner}>{req.mine ? "You" : (req.ownerName ?? req.ownerEmail ?? req.owner)}</span>
               )}
-            </span>
+              {!nested && isPrivate && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 text-foreground">
+                  <Lock className="size-3" aria-hidden /> Private
+                </span>
+              )}
+              {!nested &&
+                conv &&
+                (canOpen ? (
+                  <button
+                    type="button"
+                    className="min-w-0 break-words text-left text-brand underline-offset-2 hover:underline"
+                    onClick={() => openInChat(conv.id)}
+                  >
+                    “{conv.title}”
+                  </button>
+                ) : (
+                  <span className="min-w-0 break-words">“{conv.title}”</span>
+                ))}
+              {!nested && conv?.origin && <span>{conv.origin}</span>}
+              <span>
+                Waiting {shortSpan(now - req.createdAt)}
+                {req.expiresAt !== null && (
+                  <>
+                    {" · "}
+                    <span className={cn(soon && "text-destructive")}>expires in {shortSpan(req.expiresAt - now)}</span>
+                  </>
+                )}
+              </span>
+            </MetaLine>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+            {req.canDecide ? (
+              (req.options ?? DEFAULT_OPTIONS).map((o) => (
+                <Button
+                  key={o.optionId}
+                  size="sm"
+                  variant="outline"
+                  className={cn(o.kind.startsWith("reject") && "text-destructive hover:text-destructive")}
+                  disabled={busy !== null}
+                  onClick={() => void answer(o)}
+                >
+                  {busy === o.optionId ? "…" : o.name}
+                </Button>
+              ))
+            ) : (
+              <span className="text-xs text-muted-foreground">Waiting on an approver</span>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-expanded={open}
+              onClick={() => setOpen((v) => !v)}
+              className="px-2 text-muted-foreground has-[>svg]:px-2"
+            >
+              {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+              {open ? "Hide details" : "Details"}
+            </Button>
           </div>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2 desk:w-44 desk:flex-col desk:items-stretch">
-          {req.canDecide ? (
-            (req.options ?? DEFAULT_OPTIONS).map((o, i) => (
-              <Button
-                key={o.optionId}
-                size="sm"
-                variant={i === 0 && !o.kind.startsWith("reject") ? "default" : "outline"}
-                className={cn(o.kind.startsWith("reject") && "text-destructive")}
-                disabled={busy !== null}
-                onClick={() => void answer(o)}
-              >
-                {busy === o.optionId ? "…" : o.name}
-              </Button>
-            ))
-          ) : (
-            <span className="text-xs text-muted-foreground">Waiting on an approver</span>
-          )}
-          <button
-            type="button"
-            aria-expanded={open}
-            onClick={() => setOpen((v) => !v)}
-            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-          >
-            {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
-            {open ? "Hide details" : "Details"}
-          </button>
-        </div>
-      </div>
-      {error && <p className="px-3 pb-3 text-sm text-destructive">{error}</p>}
-      {open && (
-        <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-2 border-t bg-muted/30 p-3 text-sm">
-          <dt className="text-muted-foreground">{req.mine ? "Approvers see" : "Task summary"}</dt>
-          <dd className="whitespace-pre-wrap">{req.summary ?? <span className="text-muted-foreground">No summary given; only the title above.</span>}</dd>
-          {isPrivate && !req.mine && (
-            <dd className="col-span-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Lock className="size-3" aria-hidden /> Private: only {req.ownerName ?? req.owner} can open this conversation.
+        {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
+        {open && (
+          <dl className="mt-3 grid grid-cols-1 gap-x-3 gap-y-1 rounded-md border bg-muted/40 p-3 sm:grid-cols-[8rem_1fr] sm:gap-y-2">
+            <dt className="text-muted-foreground">{req.mine ? "Approvers see" : "Task summary"}</dt>
+            <dd className="whitespace-pre-wrap break-words">
+              {req.summary ?? <span className="text-muted-foreground">No summary given; only the title above.</span>}
             </dd>
-          )}
-        </dl>
-      )}
-    </li>
+            {isPrivate && !req.mine && (
+              <dd className="inline-flex items-center gap-1.5 text-xs text-muted-foreground sm:col-span-2">
+                <Lock className="size-3" aria-hidden /> Private: only {req.ownerName ?? req.owner} can open this conversation.
+              </dd>
+            )}
+          </dl>
+        )}
+      </div>
+    </BoxRow>
+  );
+}
+
+/** A muted meta line whose items are separated by middots, as in GitHub's notification rows. */
+export function MetaLine({ className, children }: { className?: string; children: React.ReactNode }) {
+  const items = React.Children.toArray(children);
+  return (
+    <div className={cn("flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground", className)}>
+      {items.map((c, i) => (
+        <React.Fragment key={i}>
+          {i > 0 && <span aria-hidden>·</span>}
+          {c}
+        </React.Fragment>
+      ))}
+    </div>
   );
 }
 
@@ -143,12 +176,13 @@ export function matches(r: InboxRequest, query: string): boolean {
     .some((s) => s?.toLowerCase().includes(q));
 }
 
+/** A group's Box header: title and Counter, then the hint in muted text. */
 export function GroupHeading({ title, hint, count }: { title: string; hint: string; count: number }) {
   return (
-    <h2 className="mb-2 flex items-baseline gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-      {title}
-      <span className="rounded-full bg-muted px-1.5 text-foreground">{count}</span>
-      <span className="font-normal normal-case tracking-normal">{hint}</span>
-    </h2>
+    <BoxHeader>
+      <h2 className="shrink-0 font-semibold">{title}</h2>
+      <Counter>{count}</Counter>
+      <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">{hint}</span>
+    </BoxHeader>
   );
 }

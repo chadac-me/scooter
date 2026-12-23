@@ -24,37 +24,31 @@ export interface ChatsPanelViewProps {
   onNew?: () => void;
 }
 
-/** Pure view: New session, then the family, current chat marked. */
+/** Pure view: the family, current chat marked, then New session. */
 export function ChatsPanelView({ members, currentId, onOpen, onStop, onNew }: ChatsPanelViewProps) {
   return (
     <div className="flex flex-col gap-2">
-      <Button
-        variant="outline"
-        size="xs"
-        className="self-start"
-        data-testid="chats-new-session"
-        disabled={!onNew}
-        title={onNew ? "A new chat over this sandbox's files" : "Resume this conversation to start a session"}
-        onClick={() => onNew?.()}
-      >
-        <Plus aria-hidden />
-        New session
-      </Button>
-      <ul className="flex flex-col gap-0.5" data-testid="chats-list">
+      <ul className="overflow-hidden rounded-md border bg-card" data-testid="chats-list">
         {members.map(({ session: s, depth }) => (
           <li
             key={s.id}
             data-testid="chat-row"
             data-kind={s.kind ?? "root"}
             data-current={s.id === currentId ? "true" : undefined}
-            className={cn("group flex items-center gap-1.5 rounded-md py-1 pe-1 text-sm hover:bg-accent/50", s.id === currentId && "bg-accent/60")}
-            style={{ paddingInlineStart: `${0.375 + depth * 0.75}rem` }}
+            className={cn(
+              "group flex items-center gap-1.5 py-1 pe-2 text-sm hover:bg-accent/40 [&+&]:border-t",
+              s.id === currentId && "bg-accent",
+            )}
+            style={{ paddingInlineStart: `${0.75 + depth * 0.75}rem` }}
           >
             <ChildIcon session={s} />
             <Button
               variant="ghost"
               size="sm"
-              className={cn("h-7 min-w-0 flex-1 justify-start truncate px-1", s.id === currentId && "font-medium")}
+              className={cn(
+                "h-7 min-w-0 flex-1 justify-start truncate px-1 hover:bg-transparent dark:hover:bg-transparent",
+                s.id === currentId && "font-semibold",
+              )}
               title={s.title}
               onClick={() => onOpen(s.id)}
               data-testid="chat-open"
@@ -64,12 +58,12 @@ export function ChatsPanelView({ members, currentId, onOpen, onStop, onNew }: Ch
             <span className="shrink-0 text-xs text-muted-foreground group-hover:hidden max-md:hidden">{memberState(s)}</span>
             {depth > 0 && s.status !== "ended" && (
               <Button
-                variant="ghost"
+                variant="outline"
                 size="xs"
                 data-testid="chat-stop"
                 aria-label={`Stop ${s.title}`}
                 onClick={() => onStop(s.id)}
-                className="hidden shrink-0 text-muted-foreground group-hover:inline-flex max-md:inline-flex hover:bg-destructive/10 hover:text-destructive"
+                className="hidden shrink-0 text-destructive group-hover:inline-flex max-md:inline-flex hover:text-destructive"
               >
                 Stop
               </Button>
@@ -77,6 +71,18 @@ export function ChatsPanelView({ members, currentId, onOpen, onStop, onNew }: Ch
           </li>
         ))}
       </ul>
+      <Button
+        variant="outline"
+        size="sm"
+        className="self-start"
+        data-testid="chats-new-session"
+        disabled={!onNew}
+        title={onNew ? "A new chat over this sandbox's files" : "Resume this conversation to start a session"}
+        onClick={() => onNew?.()}
+      >
+        <Plus aria-hidden />
+        New session
+      </Button>
     </div>
   );
 }

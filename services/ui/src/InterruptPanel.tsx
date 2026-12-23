@@ -15,7 +15,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, ShieldQuestion } from "lucide-react";
 import { createPortal } from "react-dom";
 import { hasId, type MaybeConversationId } from "./conversation.js";
 
@@ -27,6 +27,7 @@ import { ContribInterruptCard } from "./contribInterrupts.js";
 import { approvalFocus, pruneApprovals, RequestIdContext, useFocusedApproval } from "./approvalFocus.js";
 import type { ApprovalView, BlockedOption, InterruptOption } from "./contrib/sdk.js";
 import { SourceBadge, sourceLabel } from "./sourceIcon.js";
+import { Box } from "@/components/ui/box";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -196,21 +197,25 @@ function PlainCard({
   dismiss: () => void;
 }) {
   const detail = view === "detail";
+  // GitHub's merge box: an approve/deny pair gets one primary action (the first allow) and red
+  // rejections; a plain list of equal choices stays all outline.
+  const approveDeny = options.some((o) => o.kind.startsWith("reject"));
+  const primary = approveDeny ? options.find((o) => o.kind.startsWith("allow"))?.optionId : undefined;
   const buttons = (
-    <div className={cn("flex gap-2", detail ? "flex-row-reverse flex-wrap justify-start" : "flex-col")}>
+    <div className={cn("flex flex-wrap gap-2", detail && "flex-row-reverse justify-start")}>
       {options.map((o) => {
         const isBlocked = blocked?.optionId === o.optionId;
         return (
           <Button
             key={o.optionId}
-            variant={detail && o.kind.startsWith("allow") ? "default" : "outline"}
+            variant={o.optionId === primary ? "default" : "outline"}
             size="sm"
             disabled={busy || isBlocked}
             data-testid="interrupt-option"
             data-option-id={o.optionId}
             data-blocked={isBlocked ? "true" : undefined}
             title={isBlocked ? blocked?.title : undefined}
-            className={cn(isBlocked && "cursor-not-allowed")}
+            className={cn(o.kind.startsWith("reject") && "text-destructive hover:text-destructive", isBlocked && "cursor-not-allowed")}
             onClick={() => !isBlocked && choose(o.optionId)}
           >
             {o.name}
@@ -223,7 +228,7 @@ function PlainCard({
         size="sm"
         disabled={busy}
         data-testid="interrupt-cancel"
-        className={cn("text-muted-foreground", detail && "mr-auto")}
+        className={cn("text-muted-foreground", detail ? "mr-auto" : "ml-auto")}
         onClick={dismiss}
       >
         Dismiss
@@ -238,9 +243,9 @@ function PlainCard({
 
   if (!detail) {
     return (
-      <div className="rounded-lg border bg-muted/40 p-3" data-testid="interrupt-request">
+      <div data-testid="interrupt-request">
         {intr.message && (
-          <p className="mb-3 line-clamp-6 whitespace-pre-wrap text-sm" data-testid="interrupt-message">
+          <p className="mb-3 line-clamp-6 whitespace-pre-wrap break-words text-sm" data-testid="interrupt-message">
             {intr.message}
           </p>
         )}
@@ -356,6 +361,13 @@ function InterruptView({
   return <RequestIdContext.Provider value={intr.id}>{body}</RequestIdContext.Provider>;
 }
 
+/** The brief card's header line: what kind of decision is asked. */
+function briefTitle(intr: PendingInterrupt): string {
+  if (approvalOf(intr)) return "Approval requested";
+  if (requestOf(intr)) return "Input requested";
+  return "Permission requested";
+}
+
 /**
  * The pending requests in their brief view plus the resume wiring, the content of the
  * Approvals tab (RightPanel owns the chrome). Keeps the `interrupt-panel` testid the
@@ -369,38 +381,50 @@ export function InterruptList() {
   if (pending.length === 0) return null;
 
   return (
-    <div data-testid="interrupt-panel" aria-label="Pending approval requests">
-      <p className="mb-3 text-xs text-muted-foreground">
-        The agent is waiting on your decision to continue.
-      </p>
+    <div data-testid="interrupt-panel" aria-label="Pending approval requests" className="flex flex-col gap-3">
+      <p className="text-sm text-muted-foreground">The agent is waiting on your decision to continue.</p>
       {pending.map((intr) => {
         const open = focused === intr.id;
+        const owner = ownerOf(intr);
         return (
-          <div
+          <Box
             key={intr.id}
-            className={cn("mb-3 last:mb-0", open && "rounded-lg ring-2 ring-primary/50 ring-offset-2 ring-offset-background")}
+            className={cn(open && "ring-2 ring-ring/60 ring-offset-2 ring-offset-background")}
             data-testid="interrupt-brief"
             data-focused={open ? "true" : undefined}
           >
-            <InterruptView
-              intr={intr}
-              view="brief"
-              busy={submitting === intr.id || syncing}
-              answer={answer}
-              conversationId={conversationId}
-              baseUrl={baseUrl}
-            />
-            <div className="mt-1 flex justify-end">
-              <button
-                type="button"
+            <div className="flex min-w-0 items-center gap-2 border-b bg-muted px-3 py-2 text-sm">
+              {owner ? (
+                <SourceBadge source={owner} fallback={<ShieldQuestion className="size-4 text-muted-foreground" aria-hidden />} />
+              ) : (
+                <ShieldQuestion className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              )}
+              <span className="min-w-0 flex-1 truncate font-semibold">{briefTitle(intr)}</span>
+              {owner ? <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">{sourceLabel(owner)}</span> : null}
+            </div>
+            {/* Contrib cards bring their own card chrome; inside the Box it would draw a second border. */}
+            <div className="p-3 [&_[data-testid=contrib-interrupt]>*]:rounded-none [&_[data-testid=contrib-interrupt]>*]:border-0 [&_[data-testid=contrib-interrupt]>*]:bg-transparent [&_[data-testid=contrib-interrupt]>*]:p-0">
+              <InterruptView
+                intr={intr}
+                view="brief"
+                busy={submitting === intr.id || syncing}
+                answer={answer}
+                conversationId={conversationId}
+                baseUrl={baseUrl}
+              />
+            </div>
+            <div className="flex justify-end border-t px-3 py-1.5">
+              <Button
+                variant="ghost"
+                size="xs"
                 data-testid="interrupt-open-detail"
-                className="rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="text-muted-foreground"
                 onClick={() => (open ? approvalFocus.close() : approvalFocus.open(intr.id))}
               >
-                {open ? "Close details" : <>Details <ChevronRight className="inline size-3" aria-hidden /></>}
-              </button>
+                {open ? "Close details" : <>Details <ChevronRight aria-hidden /></>}
+              </Button>
             </div>
-          </div>
+          </Box>
         );
       })}
     </div>

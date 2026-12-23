@@ -7,7 +7,7 @@
  */
 
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { Bot, Check, ChevronRight, CornerDownRight, FolderPlus, Hourglass, InfinityIcon, Lock, MoreHorizontal, Plus, Star } from "lucide-react";
+import { Bot, Check, ChevronRight, CornerDownRight, FolderPlus, Hourglass, InfinityIcon, Lock, MoreHorizontal, Plus, Search, Star } from "lucide-react";
 import { DropdownMenu, Popover } from "radix-ui";
 
 import { FolderGlyph, IconPicker } from "./FolderGlyph.js";
@@ -49,11 +49,9 @@ import { reloadInto } from "./appUpdate.js";
 import { ChildIcon } from "./ChildIcon.js";
 import { ContribSidebarItems } from "./contribPanels.js";
 import { SidebarNav } from "./SidebarNav.js";
-import { AboutPopover } from "./AboutPopover.js";
-import { ThemePicker } from "./ThemePicker.js";
-import { UserBadge } from "./UserBadge.js";
 import { viewStore } from "./view.js";
 import { Button } from "@/components/ui/button";
+import { Counter } from "@/components/ui/underline-nav";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -68,11 +66,11 @@ function useToChat(): () => void {
 
 const DOT: Record<TurnDot, { cls: string; label: string; hint: string }> = {
   question: { cls: "text-status-question", label: "Waiting on you", hint: "The agent asked a question or needs an approval." },
-  active: { cls: "bg-success", label: "Agent working", hint: "A turn is in progress." },
-  unread: { cls: "bg-status-active", label: "Unread reply", hint: "The agent replied since you last looked." },
-  "unread-idle": { cls: "bg-warning", label: "Unread reply, sandbox suspended", hint: "The agent replied, then its sandbox was suspended." },
-  idle: { cls: "bg-muted-foreground", label: "Sandbox running", hint: "Nothing unread; the agent is idle but its sandbox is still up." },
-  failed: { cls: "bg-destructive", label: "Sandbox failed", hint: "The sandbox could not run." },
+  active: { cls: "size-2.5 bg-success animate-pulse", label: "Agent working", hint: "A turn is in progress." },
+  unread: { cls: "size-2.5 bg-status-active", label: "Unread reply", hint: "The agent replied since you last looked." },
+  "unread-idle": { cls: "size-2.5 bg-warning", label: "Unread reply, sandbox suspended", hint: "The agent replied, then its sandbox was suspended." },
+  idle: { cls: "size-2 bg-muted-foreground/60", label: "Sandbox running", hint: "Nothing unread; the agent is idle but its sandbox is still up." },
+  failed: { cls: "size-2.5 bg-destructive", label: "Sandbox failed", hint: "The sandbox could not run." },
 };
 
 export function StatusDot({ dot }: { dot: TurnDot }) {
@@ -86,17 +84,20 @@ export function StatusDot({ dot }: { dot: TurnDot }) {
             data-dot={dot}
             role="img"
             aria-label={label}
-            className="-m-1.5 flex shrink-0 items-center justify-center p-1.5"
+            className="flex size-4 shrink-0 items-center justify-center"
           >
             {dot === "question" ? (
               <span
                 aria-hidden
-                className={cn("flex h-3 w-3 items-center justify-center rounded-full bg-red-500/25 text-[10px] font-bold leading-none", cls)}
+                className={cn(
+                  "flex size-3.5 items-center justify-center rounded-full border-[1.5px] border-current text-[9px] font-bold leading-none",
+                  cls,
+                )}
               >
-                !
+                ?
               </span>
             ) : (
-              <span className={cn("h-1 w-1 rounded-full", cls)} />
+              <span className={cn("rounded-full", cls)} />
             )}
           </span>
         </TooltipTrigger>
@@ -110,14 +111,23 @@ export function StatusDot({ dot }: { dot: TurnDot }) {
 }
 
 /** A section heading in the conversation list (Starred / Recent). */
-function SectionHeader({ icon, label }: { icon?: ReactNode; label: string }) {
+function SectionHeader({ icon, label, count }: { icon?: ReactNode; label: string; count?: number }) {
   return (
-    <div className="flex items-center gap-1 px-2 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground first:pt-1">
+    <div className={cn(sectionHead, "pb-1 pt-3 first:pt-1")}>
       {icon}
-      {label}
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {!!count && <Counter className="normal-case tracking-normal">{count}</Counter>}
     </div>
   );
 }
+
+// GitHub's list-group heading.
+const sectionHead = "flex items-center gap-1.5 px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground";
+// A NavList-like row; the active one adds the same brand bar as the nav's current link.
+const rowBase = "group relative flex items-center gap-2 rounded-md px-2 py-1.5 text-sm";
+const rowActive =
+  "bg-sidebar-accent font-medium text-foreground before:absolute before:inset-y-1 before:-left-2 before:w-0.5 before:rounded-full before:bg-brand";
+const rowHover = "hover:bg-sidebar-accent/60";
 
 const FOLDERS_OPEN_KEY = "scooter.sidebar.foldersOpen.v1";
 
@@ -129,9 +139,9 @@ function FoldersHeader({ open, onToggle }: { open: boolean; onToggle: () => void
       data-testid="folders-toggle"
       aria-expanded={open}
       onClick={onToggle}
-      className="flex w-full items-center gap-1 rounded-sm px-2 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground first:pt-1 hover:text-foreground"
+      className={cn(sectionHead, "w-full rounded-sm pb-1 pt-3 text-start first:pt-1 hover:text-foreground")}
     >
-      <ChevronRight aria-hidden className={"size-3 transition-transform " + (open ? "rotate-90" : "")} />
+      <ChevronRight aria-hidden className={"size-3.5 transition-transform " + (open ? "rotate-90" : "")} />
       Folders
     </button>
   );
@@ -195,30 +205,19 @@ const SessionRow = memo(function SessionRow({
       data-session-kind={s.kind}
       draggable={depth === 0}
       onDragStart={(e) => e.dataTransfer.setData(CONV_MIME, s.id)}
-      className={
-        "group relative mb-0.5 flex items-center gap-1 rounded-lg ps-1.5 pe-1 text-sm " +
-        (depth > 0 ? "ms-3 border-s border-border ps-1.5 " : "") +
-        (active ? "bg-accent font-medium" : "hover:bg-accent/60")
-      }
+      className={cn(rowBase, "mb-px py-0", depth > 0 && "ms-3", active ? rowActive : cn(rowHover, "text-foreground/90"))}
     >
-      {/* Leading status dot in a fixed-width slot so titles align whether or not a row has one. */}
-      <span className="flex w-1 shrink-0 items-center justify-center">
-        {dot && <StatusDot dot={dot} />}
-      </span>
+      {/* Leading status in a fixed 16px slot so titles align whether or not a row has one. */}
+      <span className="flex size-4 shrink-0 items-center justify-center">{dot && <StatusDot dot={dot} />}</span>
 
-      <Button
-        variant="ghost"
-        size="sm"
+      <button
+        type="button"
         onClick={() => {
           if (reloadInto(s.serverId)) return;
           sessionStore.switchTo(s.id);
           toChat();
         }}
-        // The row owns the hover highlight; never stack a second.
-        className={cn(
-          "min-w-0 flex-1 justify-start truncate hover:bg-transparent dark:hover:bg-transparent",
-          active && "font-medium",
-        )}
+        className="flex min-w-0 flex-1 items-center self-stretch overflow-hidden py-1.5 text-start whitespace-nowrap outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
         title={s.title}
       >
         {depth > 0 && <CornerDownRight className="me-1 size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
@@ -246,17 +245,19 @@ const SessionRow = memo(function SessionRow({
             <Bot className="me-0.5 inline size-3" aria-hidden />{childCount}
           </span>
         )}
-      </Button>
+      </button>
 
-      {/* Provider link plates for linked external resources. */}
+      {/* Provider marks for linked external resources, muted until the row is hovered. */}
       {s.sources && s.sources.length > 0 && (
-        <span className="flex shrink-0 items-center gap-1">
+        <span
+          className={cn(
+            "flex shrink-0 items-center gap-1.5 transition-opacity group-hover:opacity-100",
+            active ? "opacity-100" : "opacity-60",
+          )}
+        >
           {s.sources.map((src) => (
-            <span
-              key={src}
-              className="flex h-[18px] w-[18px] items-center justify-center rounded-[5px] border bg-card"
-            >
-              <SourceBadge source={src} />
+            <span key={src} className="flex size-4 items-center justify-center">
+              <SourceBadge source={src} size={16} />
             </span>
           ))}
         </span>
@@ -307,7 +308,7 @@ function DropZone({
         const s = sessionStore.get().sessions.find((x) => x.id === id);
         if (s) void moveTo(s, folderId);
       }}
-      className={cn(className, over && "bg-accent/50 ring-1 ring-ring")}
+      className={cn(className, over && "bg-brand/5 ring-1 ring-brand")}
     >
       {children}
     </div>
@@ -440,8 +441,8 @@ function FolderSectionView({
             setDrop(null);
           }}
           className={cn(
-            "group/folder flex h-7 items-center gap-1 rounded-md px-1 text-[13px] text-muted-foreground hover:bg-accent/60",
-            drop?.place === "into" && "bg-primary/10 ring-1 ring-primary",
+            "group/folder relative flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-sidebar-accent/60",
+            drop?.place === "into" && "bg-brand/10 ring-1 ring-brand",
           )}
         >
           <button
@@ -528,18 +529,18 @@ function FolderSectionView({
             </Popover.Portal>
           </Popover.Root>
           {/* Count and actions share a slot, so dots line up. */}
-          <span className="relative flex w-5 shrink-0 justify-end">
-            <span
+          <span className="relative flex min-w-6 shrink-0 justify-end">
+            <Counter
               data-testid="folder-count"
               className={cn(
-                "text-[11px] tabular-nums",
+                !count && "bg-transparent",
                 // Hidden exactly when the actions button shows in its place.
                 !f.locked && "group-hover/folder:invisible group-has-[[data-folder-actions]:focus-visible]/folder:invisible",
                 menuOpen && "invisible",
               )}
             >
               {count || ""}
-            </span>
+            </Counter>
             {!f.locked && (
               <DropdownMenu.Root open={menuOpen} onOpenChange={setMenuOpen}>
                 <DropdownMenu.Trigger asChild>
@@ -547,7 +548,7 @@ function FolderSectionView({
                     type="button"
                     data-folder-actions
                     aria-label={`${f.name} folder actions`}
-                    className="absolute inset-y-0 end-0 my-auto flex size-5 items-center justify-center rounded opacity-0 hover:bg-accent focus-visible:opacity-100 group-hover/folder:opacity-100 data-[state=open]:opacity-100"
+                    className="absolute inset-y-0 end-0 my-auto flex size-6 items-center justify-center rounded-md opacity-0 hover:bg-sidebar-accent focus-visible:opacity-100 group-hover/folder:opacity-100 data-[state=open]:opacity-100"
                   >
                     <MoreHorizontal className="size-3.5" />
                   </button>
@@ -691,7 +692,7 @@ function FolderSectionView({
           </span>
         </div>
         {shown.length > 0 || kids.length > 0 || open ? (
-          <div className="ms-[10px] border-s border-sidebar-border ps-0.5">
+          <div className="ms-[15px] border-s border-sidebar-border ps-2">
             {open && f.rows.length === 0 && f.children.length === 0 && !addingSub && (
               <p className="px-2 py-1 text-xs text-muted-foreground">
                 {f.starred ? "Star a conversation to pin it here." : "Drag conversations here."}
@@ -715,9 +716,9 @@ function FolderSectionView({
                   folderStore.newIn(f.id);
                   toChat();
                 }}
-                className="flex h-6 w-full items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground/80 hover:bg-accent/60 hover:text-foreground"
+                className="flex h-7 w-full items-center gap-2 rounded-md px-2 text-xs text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
               >
-                <Plus className="size-3.5" aria-hidden /> New conversation
+                <span className="flex size-4 shrink-0 items-center justify-center"><Plus className="size-3.5" aria-hidden /></span> New conversation
               </button>
             )}
             {kids.map((c, i) => (
@@ -764,7 +765,7 @@ function FolderNameInput({ label, onDone }: { label: string; onDone: (name: stri
           e.currentTarget.blur();
         }
       }}
-      className="ms-1.5 h-7 w-[calc(100%-0.375rem)] rounded-md border border-input bg-background px-2 text-[13px]"
+      className="h-8 w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     />
   );
 }
@@ -778,9 +779,9 @@ function NewFolder() {
         type="button"
         data-testid="new-folder"
         onClick={() => setEditing(true)}
-        className="flex h-7 w-full items-center gap-1.5 rounded-md px-1 ps-2.5 text-[13px] text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+        className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-sm text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
       >
-        <FolderPlus className="size-3.5" aria-hidden /> New folder
+        <FolderPlus className="size-4 shrink-0" aria-hidden /> New folder
       </button>
     );
   }
@@ -853,11 +854,6 @@ export const Sidebar = memo(function Sidebar({ app = false }: { app?: boolean })
         drawer === "sessions" && "translate-x-0",
       )}
     >
-      {app && (
-        <div className="flex h-11 shrink-0 items-center px-4">
-          <AboutPopover wordmark />
-        </div>
-      )}
       <div className="p-3">
         <Button
           variant="default"
@@ -868,7 +864,7 @@ export const Sidebar = memo(function Sidebar({ app = false }: { app?: boolean })
             folderStore.newIn(null);
             toChat();
           }}
-          className="w-full justify-center gap-1.5"
+          className="h-8 w-full justify-center gap-1.5"
         >
           <Plus className="size-4" aria-hidden /> New conversation
         </Button>
@@ -876,17 +872,20 @@ export const Sidebar = memo(function Sidebar({ app = false }: { app?: boolean })
       {app && <SidebarNav />}
       <ContribSidebarItems />
       {/* Keyword search over the title + linked-resource names. */}
-      <div className="px-3 pb-2">
-        <input
-          data-testid="session-search"
-          data-tour="sidebar.search"
-          type="search"
-          value={query}
-          onChange={(e) => sessionStore.setQuery(e.target.value)}
-          placeholder="Search chats…"
-          aria-label="Search conversations"
-          className="w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm placeholder:text-muted-foreground"
-        />
+      <div className={cn("px-3 pb-1.5", app && "border-t border-sidebar-border pt-3")}>
+        <label className="relative flex items-center">
+          <Search className="pointer-events-none absolute start-2 size-4 text-muted-foreground" aria-hidden />
+          <input
+            data-testid="session-search"
+            data-tour="sidebar.search"
+            type="search"
+            value={query}
+            onChange={(e) => sessionStore.setQuery(e.target.value)}
+            placeholder="Search chats…"
+            aria-label="Search conversations"
+            className="h-8 w-full min-w-0 rounded-md border border-input bg-background ps-7 pe-2 text-sm placeholder:text-muted-foreground focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
+          />
+        </label>
       </div>
 
       {/* Advanced filters: Scope (Mine/All), the linked-provider chips, and the Show
@@ -899,22 +898,19 @@ export const Sidebar = memo(function Sidebar({ app = false }: { app?: boolean })
           data-open={filtersOpen}
           aria-expanded={filtersOpen}
           onClick={() => setFiltersOpen((o) => !o)}
-          className="w-full justify-start gap-1.5 px-1 text-muted-foreground"
+          className="gap-1 px-1.5 text-muted-foreground hover:text-foreground"
         >
           <ChevronRight aria-hidden className={"size-3.5 transition-transform " + (filtersOpen ? "rotate-90" : "")} />
           <span className="font-medium">Advanced</span>
           {activeFilters > 0 && (
-            <span
-              data-testid="filters-active-count"
-              className="ml-auto inline-flex min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[10px] text-background"
-            >
+            <Counter data-testid="filters-active-count" className="ms-0.5 bg-brand/15 text-brand">
               {activeFilters}
-            </span>
+            </Counter>
           )}
         </Button>
 
         {filtersOpen && (
-          <div data-testid="filters-panel" className="mt-1 flex flex-col gap-2 rounded-md border bg-background/60 p-2 text-xs">
+          <div data-testid="filters-panel" className="mt-1 flex flex-col gap-2 rounded-md border bg-card p-2 text-xs text-card-foreground">
             {/* Default: Mine / All, a view filter over public conversations. */}
             <div className="flex items-center gap-2">
               <span className="w-12 shrink-0 text-muted-foreground">Default</span>
@@ -1069,14 +1065,6 @@ export const Sidebar = memo(function Sidebar({ app = false }: { app?: boolean })
       <LinkedResources />
       {/* What the conversation listens for on the notification bus; hidden when nothing. */}
       <Subscriptions />
-      {app && (
-        <div data-testid="sidebar-foot" className="flex items-center justify-between gap-2 border-t border-sidebar-border px-3 py-2">
-          <span className="min-w-0">
-            <UserBadge />
-          </span>
-          <ThemePicker />
-        </div>
-      )}
     </aside>
     </LeavesView.Provider>
   );

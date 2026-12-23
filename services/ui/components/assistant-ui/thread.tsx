@@ -198,7 +198,7 @@ const ThreadRoot: FC<{ isEmpty: boolean }> = ({ isEmpty }) => {
         ["--thread-max-width" as string]: "78rem",
         // A raised card surface so the composer reads as a distinct input on the chat background.
         ["--composer-bg" as string]: "var(--color-card)",
-        ["--composer-radius" as string]: "1.5rem",
+        ["--composer-radius" as string]: "0.5rem",
         ["--composer-padding" as string]: "8px",
       }}
     >

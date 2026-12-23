@@ -10,7 +10,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState, type FC } from "react";
-import { ArrowLeft, Check, ChevronRight } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, Plus } from "lucide-react";
 
 import { agentHostConfig } from "./config.js";
 import { loadDevices, deregisterDevice, formatLastSeen, type ByocDevice } from "./byocDevices.js";
@@ -60,9 +60,11 @@ import { useSessions } from "./sessions.js";
 import { ContribTabBody } from "./contribTabs.js";
 import type { ContribSettingsTab } from "./contribTypes.js";
 import { AppearanceSection } from "./AppearanceSection.js";
+import { Box, BoxHeader, BoxRow, BoxTitle } from "@/components/ui/box";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/error-state";
 import { cn } from "@/lib/utils";
+import { DANGER, FORM, HELP, INPUT, LABEL, NOTE_ROW, ROW, ROW_ACTIONS, ROW_LIST, TEXTAREA, pill } from "./settingsStyles.js";
 
 const BLANK: ScheduledTaskInput = { title: "", prompt: "", cron: "", timezone: "UTC", enabled: true };
 
@@ -109,62 +111,62 @@ function TaskForm({
   const valid = form.title.trim() && form.prompt.trim() && form.cron.trim();
 
   return (
-    <div data-testid="task-form" className="flex flex-col gap-3 rounded-md border bg-muted/30 p-4">
-      <div className="flex flex-col gap-1">
-        <label className="text-xs font-medium text-muted-foreground">Title</label>
+    <div data-testid="task-form" className={FORM}>
+      <div className="flex flex-col gap-1.5">
+        <label className={LABEL}>Title</label>
         <input
           data-testid="task-title"
           value={form.title}
           onChange={(e) => set("title", e.target.value)}
           placeholder="Morning dashboard check"
-          className="rounded-md border border-input bg-background px-2 py-1.5 text-sm"
+          className={INPUT}
         />
       </div>
-      <div className="flex flex-col gap-1">
-        <label className="text-xs font-medium text-muted-foreground">Prompt</label>
+      <div className="flex flex-col gap-1.5">
+        <label className={LABEL}>Prompt</label>
         <textarea
           data-testid="task-prompt"
           value={form.prompt}
           onChange={(e) => set("prompt", e.target.value)}
           placeholder="Check the CI dashboard and post a summary of anything red."
           rows={3}
-          className="rounded-md border border-input bg-background px-2 py-1.5 text-sm"
+          className={TEXTAREA}
         />
       </div>
       <div className="flex flex-col gap-3 sm:flex-row">
-        <div className="flex flex-1 flex-col gap-1">
-          <label className="text-xs font-medium text-muted-foreground">Schedule (cron)</label>
+        <div className="flex flex-1 flex-col gap-1.5">
+          <label className={LABEL}>Schedule (cron)</label>
           <input
             data-testid="task-cron"
             value={form.cron}
             onChange={(e) => set("cron", e.target.value)}
             placeholder="0 9 * * 1-5"
-            className="rounded-md border border-input bg-background px-2 py-1.5 font-mono text-sm"
+            className={cn(INPUT, "font-mono")}
           />
-          <span className="text-[11px] text-muted-foreground">5 fields: min hour dom mon dow — e.g. “0 9 * * 1-5” = 9am on weekdays.</span>
+          <span className={HELP}>5 fields: min hour dom mon dow — e.g. “0 9 * * 1-5” = 9am on weekdays.</span>
         </div>
-        <div className="flex flex-col gap-1 sm:w-48">
-          <label className="text-xs font-medium text-muted-foreground">Timezone</label>
+        <div className="flex flex-col gap-1.5 sm:w-48">
+          <label className={LABEL}>Timezone</label>
           <input
             data-testid="task-timezone"
             value={form.timezone ?? "UTC"}
             onChange={(e) => set("timezone", e.target.value)}
             placeholder="UTC"
-            className="rounded-md border border-input bg-background px-2 py-1.5 text-sm"
+            className={INPUT}
           />
         </div>
       </div>
-      <div className="flex flex-col gap-1">
-        <label className="text-xs font-medium text-muted-foreground">Conversation (optional)</label>
+      <div className="flex flex-col gap-1.5">
+        <label className={LABEL}>Conversation (optional)</label>
         <input
           data-testid="task-conversation"
           value={form.conversation_id ?? ""}
           onChange={(e) => set("conversation_id", e.target.value)}
           readOnly={targetLocked}
           placeholder={targetLocked ? "A new conversation each run" : "Leave empty to start a new conversation each run"}
-          className="rounded-md border border-input bg-background px-2 py-1.5 font-mono text-sm read-only:opacity-60"
+          className={cn(INPUT, "font-mono read-only:opacity-60")}
         />
-        <span className="text-[11px] text-muted-foreground">
+        <span className={HELP}>
           {targetLocked
             ? "Fixed when the task was created; delete and recreate the task to change it."
             : "The id of one of your conversations to send the prompt to each run instead."}
@@ -261,15 +263,12 @@ function TaskRow({
   }
 
   return (
-    <li data-testid="task-item" data-enabled={task.enabled} className="flex list-none flex-col gap-2 rounded-md border p-3 sm:flex-row sm:items-start sm:gap-3">
+    <li data-testid="task-item" data-enabled={task.enabled} className={ROW}>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span data-testid="task-item-title" className="truncate font-medium">{task.title}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span data-testid="task-item-title" className="truncate font-semibold">{task.title}</span>
           <span
-            className={
-              "rounded px-1.5 py-0.5 text-[10px] " +
-              (task.enabled ? "bg-success/15 text-success" : "bg-muted text-muted-foreground")
-            }
+            className={pill(task.enabled ? "success" : "muted")}
           >
             {task.enabled ? "enabled" : "disabled"}
           </span>
@@ -285,12 +284,12 @@ function TaskRow({
             </span>
           )}
         </div>
-        <p className="mt-1 line-clamp-2 text-sm text-foreground/80">{task.prompt}</p>
+        <p className="mt-1 line-clamp-2 text-muted-foreground">{task.prompt}</p>
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      <div className={ROW_ACTIONS}>
         <Button
           variant="outline"
-          size="xs"
+          size="sm"
           data-testid="task-toggle"
           disabled={busy}
           onClick={toggle}
@@ -300,7 +299,7 @@ function TaskRow({
         </Button>
         <Button
           variant="outline"
-          size="xs"
+          size="sm"
           data-testid="task-edit"
           disabled={busy}
           onClick={() => setEditing(true)}
@@ -309,12 +308,12 @@ function TaskRow({
         </Button>
         <Button
           variant="outline"
-          size="xs"
+          size="sm"
           data-testid="task-delete"
           disabled={busy}
           onClick={remove}
           aria-label={`Delete ${task.title}`}
-          className="text-destructive hover:bg-destructive/10"
+          className={DANGER}
         >
           Delete
         </Button>
@@ -365,48 +364,48 @@ function SkillForm({
   const shadows = builtinNames.includes(name);
 
   return (
-    <div data-testid="skill-form" className="flex flex-col gap-3 rounded-md border bg-muted/30 p-4">
-      <div className="flex flex-col gap-1">
-        <label className="text-xs font-medium text-muted-foreground">Name</label>
+    <div data-testid="skill-form" className={FORM}>
+      <div className="flex flex-col gap-1.5">
+        <label className={LABEL}>Name</label>
         <input
           data-testid="skill-name"
           value={form.name}
           onChange={(e) => set("name", e.target.value)}
           placeholder="acme-conventions"
-          className="rounded-md border border-input bg-background px-2 py-1.5 font-mono text-sm"
+          className={cn(INPUT, "font-mono")}
         />
-        <span className="text-[11px] text-muted-foreground">
+        <span className={HELP}>
           Lowercase letters, digits and dashes — it is the filename the agent sees.
         </span>
         {shadows && (
-          <span data-testid="skill-shadow-warning" className="text-[11px] text-warning">
+          <span data-testid="skill-shadow-warning" className="text-xs text-warning">
             A built-in skill is also called “{name}”. Yours will replace it in your conversations.
           </span>
         )}
       </div>
-      <div className="flex flex-col gap-1">
-        <label className="text-xs font-medium text-muted-foreground">When to use it</label>
+      <div className="flex flex-col gap-1.5">
+        <label className={LABEL}>When to use it</label>
         <textarea
           data-testid="skill-description"
           value={form.description}
           onChange={(e) => set("description", e.target.value)}
           placeholder="Conventions for the acme/app repo. Use when working in acme/app or reviewing its PRs."
           rows={2}
-          className="rounded-md border border-input bg-background px-2 py-1.5 text-sm"
+          className={TEXTAREA}
         />
-        <span className="text-[11px] text-muted-foreground">
+        <span className={HELP}>
           This is what the agent reads to decide the skill applies, so describe the situation, not the contents.
         </span>
       </div>
-      <div className="flex flex-col gap-1">
-        <label className="text-xs font-medium text-muted-foreground">Instructions (markdown)</label>
+      <div className="flex flex-col gap-1.5">
+        <label className={LABEL}>Instructions (markdown)</label>
         <textarea
           data-testid="skill-body"
           value={form.body}
           onChange={(e) => set("body", e.target.value)}
           placeholder={"# Acme conventions\n\n- Run `make check` before pushing.\n- Never edit generated/."}
           rows={10}
-          className="rounded-md border border-input bg-background px-2 py-1.5 font-mono text-sm"
+          className={cn(TEXTAREA, "font-mono")}
         />
       </div>
       <label className="flex items-center gap-2 text-sm">
@@ -487,32 +486,29 @@ function SkillRow({
     <li
       data-testid="skill-item"
       data-enabled={skill.enabled}
-      className="flex list-none flex-col gap-2 rounded-md border p-3 sm:flex-row sm:items-start sm:gap-3"
+      className={ROW}
     >
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span data-testid="skill-item-name" className="truncate font-mono font-medium">{skill.name}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span data-testid="skill-item-name" className="truncate font-mono font-semibold">{skill.name}</span>
           <span
-            className={
-              "rounded px-1.5 py-0.5 text-[10px] " +
-              (skill.enabled ? "bg-success/15 text-success" : "bg-muted text-muted-foreground")
-            }
+            className={pill(skill.enabled ? "success" : "muted")}
           >
             {skill.enabled ? "enabled" : "disabled"}
           </span>
           {builtinNames.includes(skill.name) && (
-            <span data-testid="skill-item-shadow" className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] text-warning">
+            <span data-testid="skill-item-shadow" className={pill("warning")}>
               replaces a built-in
             </span>
           )}
         </div>
         <p className="mt-1 text-xs text-muted-foreground">{skill.description}</p>
-        <p className="mt-1 line-clamp-2 text-sm text-foreground/80">{skill.body}</p>
+        <p className="mt-1 line-clamp-2 text-muted-foreground">{skill.body}</p>
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      <div className={ROW_ACTIONS}>
         <Button
           variant="outline"
-          size="xs"
+          size="sm"
           data-testid="skill-toggle"
           disabled={busy}
           onClick={toggle}
@@ -520,17 +516,17 @@ function SkillRow({
         >
           {skill.enabled ? "Disable" : "Enable"}
         </Button>
-        <Button variant="outline" size="xs" data-testid="skill-edit" disabled={busy} onClick={() => setEditing(true)}>
+        <Button variant="outline" size="sm" data-testid="skill-edit" disabled={busy} onClick={() => setEditing(true)}>
           Edit
         </Button>
         <Button
           variant="outline"
-          size="xs"
+          size="sm"
           data-testid="skill-delete"
           disabled={busy}
           onClick={remove}
           aria-label={`Delete ${skill.name}`}
-          className="text-destructive hover:bg-destructive/10"
+          className={DANGER}
         >
           Delete
         </Button>
@@ -564,57 +560,64 @@ function SkillsSection() {
   }, [refresh]);
 
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="font-medium">Your skills</h2>
-          <p className="text-sm text-muted-foreground">
+    <section className="flex flex-col">
+      <BoxTitle
+        description={
+          <>
             Markdown you write once and Scooter reads when it is relevant — your repos, your
             conventions, how you like things done. Added to every new conversation of yours.
+          </>
+        }
+      >
+        Skills
+      </BoxTitle>
+
+      <Box className="mt-2">
+        <BoxHeader title="Your skills">
+          {configured && !creating && (
+            <Button variant="default" size="sm" data-testid="skill-new" onClick={() => setCreating(true)}>
+              <Plus aria-hidden /> New skill
+            </Button>
+          )}
+        </BoxHeader>
+        {!configured ? (
+          <p data-testid="skills-unavailable" className={NOTE_ROW}>
+            This deployment has no database configured, so personal skills aren’t available here.
           </p>
-        </div>
-        {configured && !creating && (
-          <Button variant="default" size="sm" data-testid="skill-new" onClick={() => setCreating(true)}>
-            + New skill
-          </Button>
+        ) : (
+          <>
+            {creating && (
+              <div className="border-b bg-muted/30">
+                <SkillForm
+                  initial={BLANK_SKILL}
+                  submitLabel="Create skill"
+                  builtinNames={builtinNames}
+                  onCancel={() => setCreating(false)}
+                  onSubmit={async (input) => {
+                    await createUserSkill(agentHostConfig, input);
+                    setCreating(false);
+                    await refresh();
+                  }}
+                />
+              </div>
+            )}
+
+            {loading ? (
+              <p className={NOTE_ROW}>Loading…</p>
+            ) : skills.length === 0 ? (
+              <p data-testid="skills-empty" className={NOTE_ROW}>
+                No skills yet. Create one, or ask Scooter to write one for you.
+              </p>
+            ) : (
+              <ul data-testid="skill-list" className={ROW_LIST}>
+                {skills.map((s) => (
+                  <SkillRow key={s.id} skill={s} builtinNames={builtinNames} onChanged={refresh} />
+                ))}
+              </ul>
+            )}
+          </>
         )}
-      </div>
-
-      {!configured ? (
-        <p data-testid="skills-unavailable" className="rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground">
-          This deployment has no database configured, so personal skills aren’t available here.
-        </p>
-      ) : (
-        <>
-          {creating && (
-            <SkillForm
-              initial={BLANK_SKILL}
-              submitLabel="Create skill"
-              builtinNames={builtinNames}
-              onCancel={() => setCreating(false)}
-              onSubmit={async (input) => {
-                await createUserSkill(agentHostConfig, input);
-                setCreating(false);
-                await refresh();
-              }}
-            />
-          )}
-
-          {loading ? (
-            <p className="text-sm text-muted-foreground">Loading…</p>
-          ) : skills.length === 0 ? (
-            <p data-testid="skills-empty" className="rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground">
-              No skills yet. Create one, or ask Scooter to write one for you.
-            </p>
-          ) : (
-            <ul data-testid="skill-list" className="flex flex-col gap-2">
-              {skills.map((s) => (
-                <SkillRow key={s.id} skill={s} builtinNames={builtinNames} onChanged={refresh} />
-              ))}
-            </ul>
-          )}
-        </>
-      )}
+      </Box>
     </section>
   );
 }
@@ -635,48 +638,48 @@ function UsersSection() {
   }, []);
 
   return (
-    <section data-testid="users-section" className="flex flex-col gap-3">
-      <div>
-        <h2 className="font-medium">Users</h2>
-        <p className="text-sm text-muted-foreground">
-          People who’ve signed in to Scooter (learned as they arrive — not a full roster).
-        </p>
-      </div>
+    <section data-testid="users-section" className="flex flex-col">
+      <BoxTitle description="People who’ve signed in to Scooter (learned as they arrive — not a full roster).">
+        Users
+      </BoxTitle>
 
-      {!configured ? (
-        <p data-testid="users-unavailable" className="rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground">
-          No identity store is configured, so users aren’t tracked here.
-        </p>
-      ) : loading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : users.length === 0 ? (
-        <p data-testid="users-empty" className="rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground">
-          No users seen yet.
-        </p>
-      ) : (
-        <ul data-testid="user-list" className="flex flex-col gap-2">
-          {users.map((u) => (
-            <li
-              key={u.id}
-              data-testid="user-item"
-              className="flex items-start justify-between gap-3 rounded-md border p-3"
-            >
-              <div className="min-w-0">
-                <div className="truncate font-medium">{u.name || u.email || u.id}</div>
-                <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-                  {u.email && <span className="truncate">{u.email}</span>}
-                  <span className="font-mono">{u.id}</span>
+      <Box className="mt-2">
+        <BoxHeader title={configured && !loading && users.length ? `${users.length} ${users.length === 1 ? "user" : "users"}` : "Users"} />
+        {!configured ? (
+          <p data-testid="users-unavailable" className={NOTE_ROW}>
+            No identity store is configured, so users aren’t tracked here.
+          </p>
+        ) : loading ? (
+          <p className={NOTE_ROW}>Loading…</p>
+        ) : users.length === 0 ? (
+          <p data-testid="users-empty" className={NOTE_ROW}>
+            No users seen yet.
+          </p>
+        ) : (
+          <ul data-testid="user-list" className={ROW_LIST}>
+            {users.map((u) => (
+              <li
+                key={u.id}
+                data-testid="user-item"
+                className="flex list-none items-start justify-between gap-3 px-4 py-3 text-sm"
+              >
+                <div className="min-w-0">
+                  <div className="truncate font-semibold">{u.name || u.email || u.id}</div>
+                  <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                    {u.email && <span className="truncate">{u.email}</span>}
+                    <span className="font-mono">{u.id}</span>
+                  </div>
                 </div>
-              </div>
-              {u.updatedAt && (
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  last seen {new Date(u.updatedAt).toLocaleDateString()}
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+                {u.updatedAt && (
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    last seen {new Date(u.updatedAt).toLocaleDateString()}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Box>
     </section>
   );
 }
@@ -700,60 +703,54 @@ function ScheduledTasksSection() {
   }, [refresh]);
 
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="font-medium">Scheduled tasks</h2>
-          <p className="text-sm text-muted-foreground">
-            Run a prompt on a schedule — each run starts a fresh conversation.
+    <section className="flex flex-col">
+      <BoxTitle description="Run a prompt on a schedule — each run starts a fresh conversation.">Scheduled tasks</BoxTitle>
+
+      <Box className="mt-2">
+        <BoxHeader title="Your scheduled tasks">
+          {configured && !creating && (
+            <Button variant="default" size="sm" data-testid="task-new" onClick={() => setCreating(true)}>
+              <Plus aria-hidden /> New task
+            </Button>
+          )}
+        </BoxHeader>
+        {!configured ? (
+          <p data-testid="scheduler-unavailable" className={NOTE_ROW}>
+            The scheduler service isn’t deployed, so scheduled tasks aren’t available here.
           </p>
-        </div>
-        {configured && !creating && (
-          <Button
-            variant="default"
-            size="sm"
-            data-testid="task-new"
-            onClick={() => setCreating(true)}
-          >
-            + New task
-          </Button>
+        ) : (
+          <>
+            {creating && (
+              <div className="border-b bg-muted/30">
+                <TaskForm
+                  initial={BLANK}
+                  submitLabel="Create task"
+                  onCancel={() => setCreating(false)}
+                  onSubmit={async (input) => {
+                    await createScheduledTask(agentHostConfig, input);
+                    setCreating(false);
+                    await refresh();
+                  }}
+                />
+              </div>
+            )}
+
+            {loading ? (
+              <p className={NOTE_ROW}>Loading…</p>
+            ) : tasks.length === 0 ? (
+              <p data-testid="tasks-empty" className={NOTE_ROW}>
+                No scheduled tasks yet. Create one, or ask Scooter to set one up for you.
+              </p>
+            ) : (
+              <ul data-testid="task-list" className={ROW_LIST}>
+                {tasks.map((t) => (
+                  <TaskRow key={t.id} task={t} onChanged={refresh} />
+                ))}
+              </ul>
+            )}
+          </>
         )}
-      </div>
-
-      {!configured ? (
-        <p data-testid="scheduler-unavailable" className="rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground">
-          The scheduler service isn’t deployed, so scheduled tasks aren’t available here.
-        </p>
-      ) : (
-        <>
-          {creating && (
-            <TaskForm
-              initial={BLANK}
-              submitLabel="Create task"
-              onCancel={() => setCreating(false)}
-              onSubmit={async (input) => {
-                await createScheduledTask(agentHostConfig, input);
-                setCreating(false);
-                await refresh();
-              }}
-            />
-          )}
-
-          {loading ? (
-            <p className="text-sm text-muted-foreground">Loading…</p>
-          ) : tasks.length === 0 ? (
-            <p data-testid="tasks-empty" className="rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground">
-              No scheduled tasks yet. Create one, or ask Scooter to set one up for you.
-            </p>
-          ) : (
-            <ul data-testid="task-list" className="flex flex-col gap-2">
-              {tasks.map((t) => (
-                <TaskRow key={t.id} task={t} onChanged={refresh} />
-              ))}
-            </ul>
-          )}
-        </>
-      )}
+      </Box>
     </section>
   );
 }
@@ -800,31 +797,32 @@ function DeviceList() {
   if (!devices.length && !error) return null;
 
   return (
-    <div data-testid="byoc-device-list" className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">Registered devices</h3>
-      {error && <p data-testid="byoc-device-error" className="text-sm text-destructive">{error}</p>}
+    <Box data-testid="byoc-device-list">
+      <BoxHeader title="Registered devices" />
+      {error && (
+        <BoxRow>
+          <p data-testid="byoc-device-error" className="text-destructive">{error}</p>
+        </BoxRow>
+      )}
       {devices.map((d) => (
-        <div
-          key={d.id}
-          data-testid="byoc-device-row"
-          className="flex items-center justify-between rounded-md border px-3 py-2 text-sm"
-        >
-          <span>
-            <span data-testid="byoc-device-label" className="font-medium">{d.label ?? "Unnamed device"}</span>
+        <BoxRow key={d.id} data-testid="byoc-device-row" className="items-center justify-between">
+          <span className="min-w-0">
+            <span data-testid="byoc-device-label" className="font-semibold">{d.label ?? "Unnamed device"}</span>
             <span className="ml-2 text-muted-foreground">last seen {formatLastSeen(d.lastSeen)}</span>
           </span>
           <Button
             variant="outline"
-            size="xs"
+            size="sm"
             data-testid="byoc-device-deregister"
             disabled={busy === d.id}
             onClick={() => void remove(d.id)}
+            className={DANGER}
           >
             {busy === d.id ? "Removing…" : "Deregister"}
           </Button>
-        </div>
+        </BoxRow>
       ))}
-    </div>
+    </Box>
   );
 }
 
@@ -882,14 +880,13 @@ function ClaudeAgentSection() {
   // an empty tab looks broken.
   if (!enabled) {
     return (
-      <section data-testid="claude-agent-section" className="flex flex-col gap-3">
-        <div>
-          <h2 className="font-medium">Bring your own Claude</h2>
-          <p className="text-sm text-muted-foreground">
-            Run Claude on your own machine with your subscription. Scooter routes your
-            conversations to it — your token never leaves your machine.
-          </p>
-        </div>
+      <section data-testid="claude-agent-section" className="flex flex-col gap-4">
+        <BoxTitle
+          className="mb-0"
+          description="Run Claude on your own machine with your subscription. Scooter routes your conversations to it — your token never leaves your machine."
+        >
+          Bring your own Claude
+        </BoxTitle>
         <div
           data-testid="claude-agent-disabled"
           className="flex flex-col gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-4"
@@ -921,79 +918,75 @@ function ClaudeAgentSection() {
   }
 
   return (
-    <section data-testid="claude-agent-section" className="flex flex-col gap-3">
-      <div>
-        <h2 className="font-medium">Your Claude agent</h2>
-        <p className="text-sm text-muted-foreground">
-          Run Claude on your own machine with your subscription. Scooter routes your conversations
-          to it; scheduled tasks still use the shared cloud model.
-        </p>
-      </div>
+    <section data-testid="claude-agent-section" className="flex flex-col gap-6">
+      <BoxTitle
+        className="mb-0"
+        description="Run Claude on your own machine with your subscription. Scooter routes your conversations to it; scheduled tasks still use the shared cloud model."
+      >
+        Your Claude agent
+      </BoxTitle>
 
-      <div className="flex items-center gap-2 text-sm" data-testid="claude-agent-status">
-        <span
-          aria-hidden
-          className={`inline-block h-2.5 w-2.5 rounded-full ${connected ? "bg-success" : "bg-muted-foreground/40"}`}
-        />
-        {connected ? (
-          <span data-testid="claude-agent-connected" className="font-medium text-success">Connected</span>
-        ) : (
-          <span data-testid="claude-agent-disconnected" className="text-muted-foreground">Not connected</span>
-        )}
-      </div>
-
-      {/* A rejected connection is a different state than "no container", so say why. */}
-      {!connected && authFailure ? (
-        <p data-testid="claude-agent-auth-failure" className="text-sm text-destructive">
-          A container failed to authenticate at {new Date(authFailure.at).toLocaleString()}:{" "}
-          <span className="font-mono">{authFailure.reason}</span>. Generate a fresh command below and
-          restart it.
-        </p>
-      ) : null}
-
-      {!command ? (
-        <Button
-          variant="outline"
-          size="sm"
-          data-testid="claude-agent-generate"
-          onClick={() => void generate()}
-          className="self-start"
-        >
-          Connect your Claude agent
-        </Button>
-      ) : (
-        <div className="flex flex-col gap-2">
-          <p className="text-sm text-muted-foreground">
-            Run this on your machine (needs Docker). On first run, open{" "}
-            <span className="font-mono">http://localhost:1717/login</span> to sign in to Claude.
-          </p>
-          <pre
-            data-testid="claude-agent-command"
-            className="overflow-x-auto rounded-md border bg-muted/30 p-3 text-xs font-mono whitespace-pre"
-          >
-            {command}
-          </pre>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              data-testid="claude-agent-copy"
-              onClick={copy}
-            >
-              {copied ? <><Check className="size-3.5" aria-hidden /> Copied</> : "Copy command"}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void generate()}
-              className="text-muted-foreground"
-            >
-              Regenerate
-            </Button>
+      <Box>
+        <BoxHeader title="Connection">
+          <div className="flex shrink-0 items-center gap-2" data-testid="claude-agent-status">
+            <span
+              aria-hidden
+              className={`inline-block h-2.5 w-2.5 rounded-full ${connected ? "bg-success" : "bg-muted-foreground/40"}`}
+            />
+            {connected ? (
+              <span data-testid="claude-agent-connected" className="font-medium text-success">Connected</span>
+            ) : (
+              <span data-testid="claude-agent-disconnected" className="text-muted-foreground">Not connected</span>
+            )}
           </div>
-        </div>
-      )}
-      {error && <p data-testid="claude-agent-error" className="text-sm text-destructive">{error}</p>}
+        </BoxHeader>
+
+        {/* A rejected connection is a different state than "no container", so say why. */}
+        {!connected && authFailure ? (
+          <BoxRow>
+            <p data-testid="claude-agent-auth-failure" className="min-w-0 text-destructive">
+              A container failed to authenticate at {new Date(authFailure.at).toLocaleString()}:{" "}
+              <span className="font-mono">{authFailure.reason}</span>. Generate a fresh command below and
+              restart it.
+            </p>
+          </BoxRow>
+        ) : null}
+
+        <BoxRow className="flex-col">
+          {!command ? (
+            <>
+              <p className="text-muted-foreground">
+                Generate a one-line <span className="font-mono">docker run</span> command with a fresh join token for this account.
+              </p>
+              <Button variant="default" size="sm" data-testid="claude-agent-generate" onClick={() => void generate()}>
+                Connect your Claude agent
+              </Button>
+            </>
+          ) : (
+            <div className="flex w-full min-w-0 flex-col gap-2">
+              <p className="text-muted-foreground">
+                Run this on your machine (needs Docker). On first run, open{" "}
+                <span className="font-mono">http://localhost:1717/login</span> to sign in to Claude.
+              </p>
+              <pre
+                data-testid="claude-agent-command"
+                className="overflow-x-auto rounded-md border bg-muted p-3 font-mono text-xs whitespace-pre"
+              >
+                {command}
+              </pre>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" data-testid="claude-agent-copy" onClick={copy}>
+                  {copied ? <><Check className="size-3.5" aria-hidden /> Copied</> : "Copy command"}
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => void generate()}>
+                  Regenerate
+                </Button>
+              </div>
+            </div>
+          )}
+          {error && <p data-testid="claude-agent-error" className="text-destructive">{error}</p>}
+        </BoxRow>
+      </Box>
       <DeviceList />
     </section>
   );
@@ -1035,23 +1028,23 @@ function OwnHookForm({
     }
   };
 
-  const field = "rounded-md border border-input bg-background px-2 py-1.5 text-sm";
+  const field = INPUT;
   return (
-    <div data-testid="own-hook-form" className="flex flex-col gap-3 rounded-md border bg-muted/30 p-4">
-      <span className="font-mono font-medium">{hook.name}</span>
-      <div className="flex flex-col gap-1">
-        <label className="text-xs font-medium text-muted-foreground">What it does and why</label>
+    <div data-testid="own-hook-form" className={FORM}>
+      <span className="font-mono font-semibold">{hook.name}</span>
+      <div className="flex flex-col gap-1.5">
+        <label className={LABEL}>What it does and why</label>
         <textarea
           data-testid="own-hook-description"
           value={form.description}
           onChange={(e) => set("description", e.target.value)}
           rows={2}
-          className={field}
+          className={TEXTAREA}
         />
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
-        <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium text-muted-foreground">Event</label>
+        <div className="flex flex-col gap-1.5">
+          <label className={LABEL}>Event</label>
           <select data-testid="own-hook-event" value={form.event} onChange={(e) => set("event", e.target.value)} className={field}>
             {HOOK_EVENTS.map((ev) => (
               <option key={ev} value={ev}>
@@ -1060,8 +1053,8 @@ function OwnHookForm({
             ))}
           </select>
         </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium text-muted-foreground">Matcher</label>
+        <div className="flex flex-col gap-1.5">
+          <label className={LABEL}>Matcher</label>
           <input
             data-testid="own-hook-matcher"
             value={form.matcher}
@@ -1070,8 +1063,8 @@ function OwnHookForm({
             className={cn(field, "font-mono")}
           />
         </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium text-muted-foreground">Timeout (seconds)</label>
+        <div className="flex flex-col gap-1.5">
+          <label className={LABEL}>Timeout (seconds)</label>
           <input
             data-testid="own-hook-timeout"
             type="number"
@@ -1082,14 +1075,14 @@ function OwnHookForm({
           />
         </div>
       </div>
-      <div className="flex flex-col gap-1">
-        <label className="text-xs font-medium text-muted-foreground">Script (bash; the event arrives as JSON on stdin)</label>
+      <div className="flex flex-col gap-1.5">
+        <label className={LABEL}>Script (bash; the event arrives as JSON on stdin)</label>
         <textarea
           data-testid="own-hook-command"
           value={form.command}
           onChange={(e) => set("command", e.target.value)}
           rows={8}
-          className={cn(field, "font-mono")}
+          className={cn(TEXTAREA, "font-mono")}
         />
       </div>
       {error && <p data-testid="own-hook-form-error" className="text-sm text-destructive">{error}</p>}
@@ -1151,58 +1144,56 @@ function OwnHookRow({ hook, onChanged }: { hook: OwnHookView; onChanged: () => P
     <li
       data-testid="own-hook-item"
       data-enabled={hook.enabled}
-      className="flex list-none flex-col gap-2 rounded-md border p-3 sm:flex-row sm:items-start sm:gap-3"
+      className={ROW}
     >
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span data-testid="own-hook-name" className="truncate font-mono font-medium">{hook.name}</span>
-          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{hook.event}</span>
+          <span className={pill()}>{hook.event}</span>
           {hook.matcher && (
-            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">{hook.matcher}</span>
+            <span className={pill("muted", "font-mono")}>{hook.matcher}</span>
           )}
-          <span className="text-[10px] text-muted-foreground">{hook.timeoutSec}s</span>
+          <span className="text-xs text-muted-foreground">{hook.timeoutSec}s</span>
           <span
-            className={
-              "rounded px-1.5 py-0.5 text-[10px] " + (on ? "bg-success/15 text-success" : "bg-muted text-muted-foreground")
-            }
+            className={pill(on ? "success" : "muted")}
           >
             {on ? "on" : "off"}
           </span>
           {hook.shadowed && (
-            <span data-testid="own-hook-shadowed" className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] text-warning">
+            <span data-testid="own-hook-shadowed" className={pill("warning", "whitespace-normal")}>
               a deployment hook has this name and runs instead
             </span>
           )}
         </div>
         <p data-testid="own-hook-description-text" className="mt-1 text-sm text-foreground/80">{hook.description}</p>
         <details className="mt-1">
-          <summary className="cursor-pointer text-xs text-muted-foreground">Script</summary>
-          <pre data-testid="own-hook-command-text" className="mt-1 max-h-64 overflow-auto rounded bg-muted p-2 font-mono text-xs">
+          <summary className="cursor-pointer text-xs text-brand">Script</summary>
+          <pre data-testid="own-hook-command-text" className="mt-1 max-h-64 overflow-auto rounded-md border bg-muted p-2 font-mono text-xs">
             {hook.command}
           </pre>
         </details>
         {error && <p className="mt-1 text-sm text-destructive">{error}</p>}
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      <div className={ROW_ACTIONS}>
         <Button
           variant="outline"
-          size="xs"
+          size="sm"
           data-testid="own-hook-toggle"
           disabled={busy}
           onClick={() => void act(() => updateOwnHook(agentHostConfig, hook.name, { enabled: !hook.enabled }))}
         >
           {hook.enabled ? "Turn off" : "Turn on"}
         </Button>
-        <Button variant="outline" size="xs" data-testid="own-hook-edit" disabled={busy} onClick={() => setEditing(true)}>
+        <Button variant="outline" size="sm" data-testid="own-hook-edit" disabled={busy} onClick={() => setEditing(true)}>
           Edit
         </Button>
         <Button
           variant="outline"
-          size="xs"
+          size="sm"
           data-testid="own-hook-delete"
           disabled={busy}
           aria-label={`Delete ${hook.name}`}
-          className="text-destructive hover:bg-destructive/10"
+          className={DANGER}
           onClick={() => {
             if (confirm(`Delete hook “${hook.name}”?`)) void act(() => deleteOwnHook(agentHostConfig, hook.name));
           }}
@@ -1251,82 +1242,77 @@ function HooksSection() {
   };
 
   return (
-    <section className="flex flex-col gap-3">
-      <div>
-        <h2 className="font-medium">Hooks</h2>
-        <p className="text-sm text-muted-foreground">
-          Scripts that run in the sandbox while Scooter works, such as making sure it pushes its
-          work before stopping. Yours run after the deployment&rsquo;s, in your own conversations.
-          Changes apply to conversations you start afterwards.
-        </p>
-      </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
-      {!loading && ownConfigurable && (
-        <div className="flex flex-col gap-2">
-          <h3 className="text-sm font-medium">Your hooks</h3>
-          {mine.length === 0 ? (
-            <p data-testid="own-hooks-empty" className="rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground">
-              None yet. Ask Scooter to propose one; each change waits for your approval.
+    <section className="flex flex-col">
+      <BoxTitle
+        description={
+          <>
+            Scripts that run in the sandbox while Scooter works, such as making sure it pushes its
+            work before stopping. Yours run after the deployment&rsquo;s, in your own conversations.
+            Changes apply to conversations you start afterwards.
+          </>
+        }
+      >
+        Hooks
+      </BoxTitle>
+      {error && <p className="mb-3 text-sm text-destructive">{error}</p>}
+      <div className="mt-2 flex flex-col gap-6">
+        {!loading && ownConfigurable && (
+          <Box>
+            <BoxHeader title="Your hooks" />
+            {mine.length === 0 ? (
+              <p data-testid="own-hooks-empty" className={NOTE_ROW}>
+                None yet. Ask Scooter to propose one; each change waits for your approval.
+              </p>
+            ) : (
+              <ul data-testid="own-hook-list" className={ROW_LIST}>
+                {mine.map((h) => (
+                  <OwnHookRow key={h.name} hook={h} onChanged={refresh} />
+                ))}
+              </ul>
+            )}
+          </Box>
+        )}
+        <Box>
+          <BoxHeader title="From your deployment" />
+          {loading ? (
+            <p className={NOTE_ROW}>Loading…</p>
+          ) : hooks.length === 0 ? (
+            <p data-testid="hooks-empty" className={NOTE_ROW}>
+              This deployment has no hooks.
             </p>
           ) : (
-            <ul data-testid="own-hook-list" className="flex flex-col gap-2">
-              {mine.map((h) => (
-                <OwnHookRow key={h.name} hook={h} onChanged={refresh} />
+            <ul className={ROW_LIST}>
+              {hooks.map((h) => (
+                <li key={h.id} data-testid="hook-item" data-enabled={h.enabled} className={ROW}>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate font-mono font-semibold">{h.id}</span>
+                      <span className={pill()}>{h.event}</span>
+                      <span className={pill(h.enabled ? "success" : "muted")}>{h.enabled ? "on" : "off"}</span>
+                    </div>
+                    {h.description && <p className="mt-1 text-muted-foreground">{h.description}</p>}
+                  </div>
+                  <div className={ROW_ACTIONS}>
+                    {h.userCanDisable && configurable ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        data-testid="hook-toggle"
+                        disabled={busy === h.id}
+                        onClick={() => void toggle(h)}
+                      >
+                        {h.enabled ? "Turn off" : "Turn on"}
+                      </Button>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">{h.userCanDisable ? "Needs a database" : "Required"}</span>
+                    )}
+                  </div>
+                </li>
               ))}
             </ul>
           )}
-          <h3 className="mt-2 text-sm font-medium">From your deployment</h3>
-        </div>
-      )}
-      {loading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : hooks.length === 0 ? (
-        <p data-testid="hooks-empty" className="rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground">
-          This deployment has no hooks.
-        </p>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {hooks.map((h) => (
-            <li
-              key={h.id}
-              data-testid="hook-item"
-              data-enabled={h.enabled}
-              className="flex list-none flex-col gap-2 rounded-md border p-3 sm:flex-row sm:items-start sm:gap-3"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="truncate font-mono font-medium">{h.id}</span>
-                  <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{h.event}</span>
-                  <span
-                    className={
-                      "rounded px-1.5 py-0.5 text-[10px] " +
-                      (h.enabled ? "bg-success/15 text-success" : "bg-muted text-muted-foreground")
-                    }
-                  >
-                    {h.enabled ? "on" : "off"}
-                  </span>
-                </div>
-                {h.description && <p className="mt-1 text-sm text-foreground/80">{h.description}</p>}
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                {h.userCanDisable && configurable ? (
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    data-testid="hook-toggle"
-                    disabled={busy === h.id}
-                    onClick={() => void toggle(h)}
-                  >
-                    {h.enabled ? "Turn off" : "Turn on"}
-                  </Button>
-                ) : (
-                  <span className="text-xs text-muted-foreground">{h.userCanDisable ? "Needs a database" : "Required"}</span>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+        </Box>
+      </div>
     </section>
   );
 }
@@ -1372,7 +1358,7 @@ function RoleMemberPicker({ role, value, onChange }: { role: RoleView; value: st
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder="Search users, or type an email or user:<id>"
-        className="min-w-0 flex-1 rounded-md border border-input bg-background px-2 py-1 text-sm"
+        className={cn(INPUT, "flex-1")}
       />
       <datalist id={listId} data-testid="role-member-options">
         {matches.map((u) => (
@@ -1430,83 +1416,89 @@ function RolesSection() {
     });
 
   return (
-    <section data-testid="roles-section" className="flex flex-col gap-3">
-      <div>
-        <h2 className="font-medium">Roles</h2>
-        <p className="text-sm text-muted-foreground">
-          Groups of people that other settings refer to as <code>role:&lt;name&gt;</code>, such as who may approve a
-          request. Members from the deployment config can't be removed here.
-        </p>
-      </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
+    <section data-testid="roles-section" className="flex flex-col">
+      <BoxTitle
+        description={
+          <>
+            Groups of people that other settings refer to as <code>role:&lt;name&gt;</code>, such as who may approve a
+            request. Members from the deployment config can't be removed here.
+          </>
+        }
+      >
+        Roles
+      </BoxTitle>
+      {error && <p className="mb-3 text-sm text-destructive">{error}</p>}
       {loading ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ul className="mt-2 flex flex-col gap-4">
           {roles.map((r) => (
-            <li key={r.name} data-testid="role-item" data-role={r.name} className="flex list-none flex-col gap-2 rounded-md border p-3">
-              <div>
-                <span className="font-mono font-medium">{r.name}</span>
-                {r.description && <p className="mt-1 text-sm text-foreground/80">{r.description}</p>}
-              </div>
-              <ul className="flex flex-col gap-1">
-                {r.locked.map((m) => (
-                  <li key={`locked:${m}`} data-testid="role-member" data-locked="true" className="flex items-center gap-2 text-sm">
-                    <span className="truncate font-mono">{m}</span>
-                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">from config</span>
-                  </li>
-                ))}
-                {r.added.map((a) => (
-                  <li key={`added:${a.member}`} data-testid="role-member" data-locked="false" className="flex items-center gap-2 text-sm">
-                    <span className="truncate font-mono">{a.member}</span>
-                    <span className="text-xs text-muted-foreground">added by {a.addedBy}</span>
-                    {configurable && (
-                      <Button
-                        variant="outline"
-                        size="xs"
-                        data-testid="role-member-remove"
-                        disabled={busy === `rm:${r.name}:${a.member}`}
-                        onClick={() => void run(`rm:${r.name}:${a.member}`, () => removeRoleMember(agentHostConfig, r.name, a.member))}
-                      >
-                        Remove
-                      </Button>
-                    )}
-                  </li>
-                ))}
-                {r.locked.length === 0 && r.added.length === 0 && (
-                  <li className="text-sm text-muted-foreground">No members.</li>
-                )}
-              </ul>
-              {configurable && (
-                <form
-                  className="flex gap-2"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void add(r.name);
-                  }}
-                >
-                  <RoleMemberPicker
-                    role={r}
-                    value={drafts[r.name] ?? ""}
-                    onChange={(v) => setDrafts((d) => ({ ...d, [r.name]: v }))}
-                  />
-                  <Button
-                    type="submit"
-                    variant="outline"
-                    size="xs"
-                    data-testid="role-member-add"
-                    disabled={busy === `add:${r.name}` || !(drafts[r.name] ?? "").trim()}
+            <li key={r.name} data-testid="role-item" data-role={r.name} className="list-none">
+              <Box>
+                <BoxHeader className="flex-col items-start gap-0.5">
+                  <h3 className="font-mono font-semibold">{r.name}</h3>
+                  {r.description && <p className="text-muted-foreground">{r.description}</p>}
+                </BoxHeader>
+                <ul className={ROW_LIST}>
+                  {r.locked.map((m) => (
+                    <li key={`locked:${m}`} data-testid="role-member" data-locked="true" className="flex items-center gap-2 px-4 py-2 text-sm">
+                      <span className="min-w-0 truncate font-mono">{m}</span>
+                      <span className={pill()}>from config</span>
+                    </li>
+                  ))}
+                  {r.added.map((a) => (
+                    <li key={`added:${a.member}`} data-testid="role-member" data-locked="false" className="flex flex-wrap items-center gap-2 px-4 py-2 text-sm">
+                      <span className="min-w-0 truncate font-mono">{a.member}</span>
+                      <span className="text-xs text-muted-foreground">added by {a.addedBy}</span>
+                      {configurable && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          data-testid="role-member-remove"
+                          disabled={busy === `rm:${r.name}:${a.member}`}
+                          onClick={() => void run(`rm:${r.name}:${a.member}`, () => removeRoleMember(agentHostConfig, r.name, a.member))}
+                          className={cn("ml-auto", DANGER)}
+                        >
+                          Remove
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                  {r.locked.length === 0 && r.added.length === 0 && (
+                    <li className="px-4 py-2 text-sm text-muted-foreground">No members.</li>
+                  )}
+                </ul>
+                {configurable && (
+                  <form
+                    className="flex gap-2 border-t bg-muted/30 px-4 py-3"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void add(r.name);
+                    }}
                   >
-                    Add
-                  </Button>
-                </form>
-              )}
+                    <RoleMemberPicker
+                      role={r}
+                      value={drafts[r.name] ?? ""}
+                      onChange={(v) => setDrafts((d) => ({ ...d, [r.name]: v }))}
+                    />
+                    <Button
+                      type="submit"
+                      variant="outline"
+                      size="sm"
+                      data-testid="role-member-add"
+                      disabled={busy === `add:${r.name}` || !(drafts[r.name] ?? "").trim()}
+                    >
+                      Add
+                    </Button>
+                  </form>
+                )}
+              </Box>
             </li>
           ))}
         </ul>
       )}
       {!loading && !configurable && (
-        <p className="text-xs text-muted-foreground">This deployment has no database, so only the config lists members.</p>
+        <p className="mt-3 text-xs text-muted-foreground">This deployment has no database, so only the config lists members.</p>
       )}
     </section>
   );
@@ -1573,24 +1565,27 @@ export function SettingsPage() {
   const tabButton = (t: TabRow) => {
     const active = t.id === tab;
     return (
-      <Button
+      <button
         key={t.id}
-        variant="ghost"
-        size="sm"
+        type="button"
         role="tab"
         aria-selected={active}
         data-testid={`settings-tab-${t.id}`}
         data-tour={`settings.${t.id}`}
         onClick={() => viewStore.setTab(t.id)}
-        className={cn("justify-start", active ? "bg-accent font-medium" : "text-muted-foreground")}
+        className={cn(
+          "relative flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm text-foreground outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
+          active &&
+            "bg-accent font-medium before:absolute before:top-1/2 before:-left-2 before:h-6 before:w-[3px] before:-translate-y-1/2 before:rounded-md before:bg-brand",
+        )}
       >
-        {t.label}
-      </Button>
+        <span className="min-w-0 truncate">{t.label}</span>
+      </button>
     );
   };
 
   return (
-    <div data-testid="settings-page" className="mx-auto flex h-full w-full max-w-5xl flex-col gap-4 overflow-hidden p-4 sm:p-6">
+    <div data-testid="settings-page" className="mx-auto flex h-full w-full max-w-[1012px] flex-col gap-4 overflow-hidden p-4 sm:px-6 sm:pt-6">
       <div className="flex items-center gap-3">
         <Button
           variant="outline"
@@ -1600,13 +1595,13 @@ export function SettingsPage() {
         >
           <ArrowLeft className="size-4" aria-hidden /> Back
         </Button>
-        <h1 className="text-lg font-semibold">Settings</h1>
+        <h1 className="text-xl font-semibold">Settings</h1>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 sm:flex-row sm:gap-6">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 desk:flex-row desk:gap-6">
         {/* Accordion tab menu, collapsed below the desk (1200px) breakpoint; at desk and
             above the list is always shown and the trigger hidden. */}
-        <div data-testid="settings-tabs" data-tour="settings.nav" className="shrink-0 sm:w-56">
+        <div data-testid="settings-tabs" data-tour="settings.nav" className="shrink-0 desk:w-64">
           <Button
             variant="outline"
             size="sm"
@@ -1620,15 +1615,16 @@ export function SettingsPage() {
             <span className="font-medium">{activeLabel}</span>
             <ChevronRight aria-hidden className={"size-4 transition-transform " + (menuOpen ? "rotate-90" : "")} />
           </Button>
-          {/* Always in the DOM so the desk: variant can force it open with pure CSS. */}
+          {/* Always in the DOM so the desk: variant can force it open with pure CSS. The
+              inline padding leaves room for the active item's bar, which sits outside it. */}
           <nav
             id="settings-tab-menu"
             role="tablist"
             aria-orientation="vertical"
             className={cn(
-              "mt-1 flex-col rounded-md border bg-background/60 p-1",
+              "mt-1 max-h-[60vh] flex-col overflow-y-auto rounded-md border bg-card px-3 py-1",
               menuOpen ? "flex" : "hidden",
-              "desk:mt-0 desk:flex desk:border-0 desk:bg-transparent desk:p-0",
+              "desk:mt-0 desk:flex desk:max-h-none desk:overflow-visible desk:border-0 desk:bg-transparent desk:px-2 desk:py-0",
             )}
           >
             {settingsSections(tabs).map((s) => (
@@ -1637,11 +1633,11 @@ export function SettingsPage() {
                 role="group"
                 aria-labelledby={`settings-section-${s.id}`}
                 data-testid={`settings-section-${s.id}`}
-                className="flex flex-col gap-1 border-t py-3 first:border-t-0 first:pt-1"
+                className="flex flex-col gap-0.5 border-t py-2 first:border-t-0"
               >
                 <h2
                   id={`settings-section-${s.id}`}
-                  className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80"
+                  className="px-2 pt-1 pb-1.5 text-xs font-semibold text-muted-foreground uppercase"
                 >
                   {s.label}
                 </h2>
@@ -1655,7 +1651,7 @@ export function SettingsPage() {
           role="tabpanel"
           data-testid={`settings-panel-${tab}`}
           data-tour={`settings.${tab}`}
-          className="min-h-0 flex-1 overflow-y-auto pr-1"
+          className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-6"
         >
           <TabContent key={tab} id={tab} contribTabs={contribTabs} />
         </div>

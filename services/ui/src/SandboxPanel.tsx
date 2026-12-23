@@ -30,6 +30,7 @@ import { useConversationTopic } from "./conversationState.js";
 import { ServiceRows } from "./ServicesPanel.js";
 import { AddServiceDialog } from "./AddServiceDialog.js";
 import { PanelSection } from "./PanelSection.js";
+import { Box, BoxRow } from "@/components/ui/box";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -128,18 +129,9 @@ export function useSandboxStatus() {
 const DOT: Record<SandboxState, string> = {
   running: "bg-success",
   suspended: "bg-warning",
-  ended: "bg-muted-foreground/40",
+  ended: "bg-muted-foreground",
   starting: "bg-warning animate-pulse",
-  unknown: "bg-muted-foreground/40 animate-pulse",
-};
-
-/** Status-banner tint per state. */
-const BANNER: Record<SandboxState, string> = {
-  running: "border-success/30 bg-success/10",
-  suspended: "border-warning/30 bg-warning/10",
-  starting: "border-warning/30 bg-warning/10",
-  ended: "border-border bg-muted/40",
-  unknown: "border-border bg-muted/30",
+  unknown: "bg-muted-foreground animate-pulse",
 };
 
 const BANNER_TEXT: Record<SandboxState, string> = {
@@ -245,14 +237,14 @@ export function SizeSection({ sizes, resources, onSelect, saving, error, pending
   const hint = selected ? (sizes[selected]?.hint ?? "") : "";
   return (
     <div data-testid="sandbox-size">
-      <div className="mb-1 flex items-center gap-1 text-xs font-medium text-muted-foreground">
+      <div className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-muted-foreground">
         Size
         {/* An <option> cannot wrap, so the preset's guidance is a tooltip. */}
         {hint ? <HelpTip text={hint} testId="sandbox-size-hint" /> : null}
       </div>
       <select
         data-testid="sandbox-size-select"
-        className="w-full rounded border border-border bg-background px-2 py-1 text-xs text-foreground disabled:opacity-50"
+        className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm text-foreground shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         value={selected}
         disabled={saving}
         onChange={(e) => onSelect(e.target.value)}
@@ -270,11 +262,11 @@ export function SizeSection({ sizes, resources, onSelect, saving, error, pending
         ))}
       </select>
       {error ? (
-        <p className="mt-1 text-xs text-destructive" data-testid="sandbox-size-error">
+        <p className="mt-1.5 text-xs text-destructive" data-testid="sandbox-size-error">
           {error}
         </p>
       ) : pendingRestart ? (
-        <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground" data-testid="sandbox-size-pending">
+        <p className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground" data-testid="sandbox-size-pending">
           Takes effect when the sandbox next restarts.
           {onRestart ? (
             <Button
@@ -328,17 +320,17 @@ export function UpdateBanner({
   return (
     <div
       data-testid="sandbox-update-banner"
-      className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-1.5"
+      className="flex flex-wrap items-center gap-1.5 bg-sky-500/10 px-3 py-2 text-sm [&+&]:border-t"
     >
-      <span className="text-sm font-medium">{update ? "Update available" : "Size change pending"}</span>
+      <span className="font-medium">{update ? "Update available" : "Size change pending"}</span>
       <HelpTip
         testId="sandbox-update-hint"
         text={`A restart picks up ${what}. /workspace, installed modules and /nix/store builds persist; running processes, background jobs and web services stop.`}
       />
       {onRestart ? (
         <Button
-          variant="default"
-          size="xs"
+          variant="outline"
+          size="sm"
           data-testid="sandbox-restart"
           disabled={restarting}
           onClick={onRestart}
@@ -388,7 +380,7 @@ export interface SandboxPanelViewProps {
   children?: ReactNode;
 }
 
-/** Pure view: the status banner and, when running, the service list, else a Start prompt. */
+/** Pure view: the status card and, when running, the service list, else a Start prompt. */
 export function SandboxPanelView({
   state,
   services,
@@ -417,105 +409,113 @@ export function SandboxPanelView({
 }: SandboxPanelViewProps) {
   const [adding, setAdding] = useState(false);
 
+  const showUpdate =
+    state === "running" &&
+    !!pendingRestart &&
+    !!(pendingRestart.image || pendingRestart.env || pendingRestart.template?.length || pendingRestart.size);
+  const showStart = state === "suspended" || state === "starting";
+  const showStop = state === "running" && !!onStopSandbox && !restarting;
+
   return (
-    <div className="flex flex-col gap-4" data-testid="sandbox-panel">
-      {/* The status banner hosts the contextual action: Start when down, Rescan when running. */}
-      <div
-        data-testid="sandbox-status-banner"
-        className={cn("flex items-center gap-2 rounded-lg border px-3 py-2.5", BANNER[state])}
-      >
-        <span className={cn("inline-block h-2.5 w-2.5 rounded-full", DOT[state])} aria-hidden />
-        <span className="min-w-0 truncate text-sm font-medium" data-testid="sandbox-state" data-state={state}>
-          {BANNER_TEXT[state]}
-        </span>
-        {(state === "suspended" || state === "starting") && (
-          <Button
-            variant="default"
-            size="xs"
-            data-testid="sandbox-start"
-            disabled={state === "starting"}
-            onClick={onStartSandbox}
-            className="ml-auto shrink-0"
-          >
-            {state === "starting" ? "Starting…" : "Start"}
-          </Button>
-        )}
-        {state === "running" && onRescanServices ? (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            data-testid="sandbox-rescan-services"
-            disabled={rescanning}
-            onClick={onRescanServices}
-            title="Re-read the sandbox's service manifest (after scooter-rebuild)"
-            aria-label="Rescan services"
-            className="ml-auto text-muted-foreground hover:text-foreground"
-          >
-            {rescanning ? <span className="text-xs">Rescanning…</span> : <RotateCw className="size-4" aria-hidden />}
-          </Button>
-        ) : null}
-        {state === "running" && onStopSandbox && !restarting ? (
-          <Button
-            variant="ghost"
-            size="xs"
-            data-testid="sandbox-stop"
-            onClick={onStopSandbox}
-            title="Stop the sandbox pod to free its capacity; /workspace persists"
-            className={cn("text-muted-foreground hover:text-foreground", onRescanServices ? "" : "ml-auto")}
-          >
-            Stop
-          </Button>
-        ) : null}
-      </div>
-
-      {/* Only while running: a stopped sandbox picks it up on start anyway. */}
-      {state === "running" && pendingRestart && (pendingRestart.image || pendingRestart.env || pendingRestart.template?.length || pendingRestart.size) ? (
-        <UpdateBanner
-          pending={pendingRestart}
-          restarting={!!restarting}
-          onRestart={onRestartSandbox}
-        />
-      ) : null}
-      {lifecycleError ? (
-        <p className="text-xs text-destructive" data-testid="sandbox-lifecycle-error">
-          {lifecycleError}
-        </p>
-      ) : null}
-
-      {owner || hasResources(resources) || workspace ? (
-        <div className="flex flex-col gap-1.5">
-          {/* Hidden when unowned. */}
-          {owner ? (
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="sandbox-owner">
-              <span className="font-medium">Owner</span>
-              <span data-testid="sandbox-owner-value">{owner}</span>
-            </div>
+    <div className="flex flex-col" data-testid="sandbox-panel">
+      {/* GitHub's merge box: the state in the header band, details and actions as rows. */}
+      <Box className="mb-4">
+        <div data-testid="sandbox-status-banner" className="flex items-center gap-2 border-b bg-muted px-3 py-2 text-sm last:border-b-0">
+          <span className={cn("inline-block size-2 shrink-0 rounded-full", DOT[state])} aria-hidden />
+          <span className="min-w-0 flex-1 truncate font-semibold" data-testid="sandbox-state" data-state={state}>
+            {BANNER_TEXT[state]}
+          </span>
+          {state === "running" && onRescanServices ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              data-testid="sandbox-rescan-services"
+              disabled={rescanning}
+              onClick={onRescanServices}
+              title="Re-read the sandbox's service manifest (after scooter-rebuild)"
+              aria-label="Rescan services"
+              className="-my-1 shrink-0 text-muted-foreground hover:text-foreground"
+            >
+              {rescanning ? <span className="text-xs">Rescanning…</span> : <RotateCw className="size-4" aria-hidden />}
+            </Button>
           ) : null}
-          {/* Shown while suspended too: the size applies to the next pod. */}
-          {hasResources(resources) || workspace ? <ResourcesSection resources={resources} workspace={workspace} /> : null}
         </div>
-      ) : null}
 
-      {/* Only when the deployment configured presets and a write path is wired. */}
-      {sizes && Object.keys(sizes).length > 0 && onSelectSize ? (
-        <SizeSection
-          sizes={sizes}
-          resources={resources}
-          onSelect={onSelectSize}
-          saving={sizeSaving}
-          error={sizeError}
-          pendingRestart={sizePendingRestart}
-          onRestart={state === "running" ? onRestartSandbox : undefined}
-          restarting={restarting}
-        />
-      ) : null}
+        {/* Only while running: a stopped sandbox picks it up on start anyway. */}
+        {showUpdate ? <UpdateBanner pending={pendingRestart!} restarting={!!restarting} onRestart={onRestartSandbox} /> : null}
+        {lifecycleError ? (
+          <BoxRow className="px-3 py-2">
+            <p className="text-xs text-destructive" data-testid="sandbox-lifecycle-error">
+              {lifecycleError}
+            </p>
+          </BoxRow>
+        ) : null}
+
+        {owner || hasResources(resources) || workspace ? (
+          <BoxRow className="flex-col gap-1.5 px-3 py-2.5">
+            {/* Hidden when unowned. */}
+            {owner ? (
+              <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" data-testid="sandbox-owner">
+                <span className="font-semibold">Owner</span>
+                <span className="min-w-0 truncate" data-testid="sandbox-owner-value">{owner}</span>
+              </div>
+            ) : null}
+            {/* Shown while suspended too: the size applies to the next pod. */}
+            {hasResources(resources) || workspace ? <ResourcesSection resources={resources} workspace={workspace} /> : null}
+          </BoxRow>
+        ) : null}
+
+        {/* Only when the deployment configured presets and a write path is wired. */}
+        {sizes && Object.keys(sizes).length > 0 && onSelectSize ? (
+          <BoxRow className="block px-3 py-2.5">
+            <SizeSection
+              sizes={sizes}
+              resources={resources}
+              onSelect={onSelectSize}
+              saving={sizeSaving}
+              error={sizeError}
+              pendingRestart={sizePendingRestart}
+              onRestart={state === "running" ? onRestartSandbox : undefined}
+              restarting={restarting}
+            />
+          </BoxRow>
+        ) : null}
+
+        {showStart || showStop ? (
+          <BoxRow className="items-center justify-end gap-2 px-3 py-2">
+            {showStart ? (
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="sandbox-start"
+                disabled={state === "starting"}
+                onClick={onStartSandbox}
+              >
+                {state === "starting" ? "Starting…" : "Start"}
+              </Button>
+            ) : null}
+            {showStop ? (
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="sandbox-stop"
+                onClick={onStopSandbox}
+                title="Stop the sandbox pod to free its capacity; /workspace persists"
+                className="text-destructive hover:text-destructive"
+              >
+                Stop
+              </Button>
+            ) : null}
+          </BoxRow>
+        ) : null}
+      </Box>
 
       {/* Services when running, a hint otherwise. */}
       <PanelSection id="services" anchor="panel.services" label="Services" count={state === "running" ? services.length : 0}>
         {state === "running" ? (
           <div className="flex flex-col gap-2">
             {services.length === 0 ? (
-              <p className="text-xs text-muted-foreground" data-testid="sandbox-no-services">
+              <p className="text-sm text-muted-foreground" data-testid="sandbox-no-services">
                 No web services declared in this sandbox.
               </p>
             ) : null}
@@ -536,7 +536,7 @@ export function SandboxPanelView({
             ) : null}
           </div>
         ) : (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             {state === "suspended"
               ? "The sandbox pod is suspended (idle). Start it to reach its web services."
               : state === "starting"

@@ -46,8 +46,9 @@ export function addServicePrompt(form: AddServiceForm): string {
   ].join("\n");
 }
 
-const field = "rounded-md border border-input bg-background px-2 py-1.5 text-sm";
-const label = "text-xs font-medium text-muted-foreground";
+const field =
+  "rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40";
+const label = "text-sm font-semibold";
 
 export function AddServiceDialog({
   open,
@@ -87,7 +88,7 @@ export function AddServiceDialog({
             <DialogDescription>Describe it, and Scooter sets it up in this sandbox.</DialogDescription>
           </DialogHeader>
 
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1.5">
             <label htmlFor="add-service-name" className={label}>Name</label>
             <input
               id="add-service-name"
@@ -100,7 +101,7 @@ export function AddServiceDialog({
             />
           </div>
 
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1.5">
             <label htmlFor="add-service-description" className={label}>Description</label>
             <textarea
               id="add-service-description"

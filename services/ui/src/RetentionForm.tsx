@@ -31,7 +31,7 @@ export function CustomLifetimeForm({
       }}
       className="flex w-56 flex-col gap-2 text-sm"
     >
-      <label className="text-xs text-muted-foreground" htmlFor="custom-lifetime-amount">
+      <label className="font-semibold" htmlFor="custom-lifetime-amount">
         Delete conversations idle for
       </label>
       <div className="flex gap-1.5">
@@ -43,13 +43,13 @@ export function CustomLifetimeForm({
           aria-invalid={!!error}
           aria-describedby={error ? "custom-lifetime-error" : undefined}
           onChange={(e) => setAmount(e.currentTarget.value)}
-          className="h-7 w-16 min-w-0 rounded border border-input bg-background px-1.5 text-foreground aria-[invalid=true]:border-destructive"
+          className="h-8 w-16 min-w-0 rounded-md border border-input bg-background px-2 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[invalid=true]:border-destructive"
         />
         <select
           aria-label="Unit"
           value={unit}
           onChange={(e) => setUnit(e.currentTarget.value as LifetimeUnit)}
-          className="h-7 flex-1 rounded border border-input bg-background px-1 text-foreground"
+          className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <option value="hours">hours</option>
           <option value="days">days</option>
@@ -62,7 +62,7 @@ export function CustomLifetimeForm({
         </p>
       )}
       <div className="flex justify-end gap-1.5">
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+        <Button type="button" variant="outline" size="sm" onClick={onCancel}>
           Cancel
         </Button>
         <Button type="submit" size="sm" disabled={!!error}>

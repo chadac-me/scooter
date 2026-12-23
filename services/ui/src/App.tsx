@@ -5,7 +5,6 @@
  */
 
 import { Fragment, useContext } from "react";
-import { Menu, PanelRight, PictureInPicture2 } from "lucide-react";
 
 import { RuntimeProvider, useConversationInterrupts } from "./RuntimeProvider.js";
 import { Sidebar } from "./Sidebar.js";
@@ -22,15 +21,12 @@ import { NeedsAttentionPage } from "./NeedsAttentionPage.js";
 import { ContribViewHost } from "./ContribView.js";
 import { contribViews } from "./contribManifest.js";
 import { useRoute, type View } from "./view.js";
-import { currentConversation, useSessions } from "./sessions.js";
-import { chatPath } from "./chatRoute.js";
-import { HeaderConversationTitle } from "./HeaderConversationTitle.js";
-import { PhoneViewLinks } from "./SidebarNav.js";
 import { mobileNav, useDrawer } from "./mobileNav.js";
 import { StartingPodLanding } from "./DeadPodLanding.js";
 import { useSandboxStatus } from "./SandboxPanel.js";
+import { GlobalHeader } from "./GlobalHeader.js";
+import { PhoneViewLinks } from "./SidebarNav.js";
 import { Thread } from "@/components/assistant-ui/thread";
-import { Button } from "@/components/ui/button";
 import { UpdateBanner } from "./UpdateBanner.js";
 
 // Stable identities; a fresh object re-renders every message.
@@ -64,27 +60,6 @@ export function ConversationArea() {
   );
 }
 
-/** Opens this conversation's `/chat/<id>` subpage in its own window, to sit beside any other tab. */
-function PopOutChatButton() {
-  useSessions(); // re-render when the selection or its server id changes
-  const id = currentConversation()?.serverId();
-  if (id === undefined) return null;
-  return (
-    <Button
-      data-testid="pop-out-chat"
-      variant="ghost"
-      size="icon-sm"
-      aria-label="Pop out chat"
-      title="Pop out chat"
-      onClick={() => window.open(chatPath(id), `scooter-chat-${id}`, "popup,width=480,height=820")}
-      // A phone has no second window to pop out into.
-      className="hidden text-muted-foreground desk:inline-flex"
-    >
-      <PictureInPicture2 />
-    </Button>
-  );
-}
-
 /** The dim/dismiss layer behind an open mobile drawer; it sits below the header (top-11) and the drawers (z-30), and desktop hides it via `desk:hidden`. */
 function MobileDrawerBackdrop() {
   const drawer = useDrawer();
@@ -99,16 +74,6 @@ function MobileDrawerBackdrop() {
   );
 }
 
-/** The header title: a page label, else the conversation's. */
-function PageTitle({ label }: { label?: string }) {
-  if (label === undefined) return <HeaderConversationTitle actions />;
-  return (
-    <h1 data-testid="page-title" className="min-w-0 truncate font-semibold">
-      {label}
-    </h1>
-  );
-}
-
 export function App() {
   const route = useRoute();
   const view = route.view;
@@ -117,7 +82,6 @@ export function App() {
   // A contrib view sits outside the runtime keyed on the open conversation, so switching
   // conversations keeps its state. Its <ChatPanel> brings its own.
   const Shell = route.viewId && contribView ? Fragment : RuntimeProvider;
-  const drawer = useDrawer(); // for the header toggles' pressed state
   return (
     <div className="relative flex h-dvh">
       {/* Outside the Shell, so changing view keeps it mounted. */}
@@ -128,43 +92,8 @@ export function App() {
         {/* Above every view, so a coachmark survives entering Settings. */}
         {Shell === RuntimeProvider && <OverlayInterrupts />}
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b bg-header px-3 pl-4 text-sm">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              {/* Mobile-only sidebar-drawer toggle and view links, hidden at desk+. */}
-              <Button
-                data-testid="mobile-nav-open"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Toggle sidebar"
-                title="Conversations and views"
-                aria-pressed={drawer === "sessions"}
-                onClick={() => mobileNav.toggle("sessions")}
-                className="-ml-1 text-muted-foreground desk:hidden"
-              >
-                <Menu />
-              </Button>
-              <PhoneViewLinks />
-              <PageTitle label={chat ? undefined : (PAGE_TITLES[view] ?? contribView?.label)} />
-            </div>
-            {chat && (
-              <div className="flex shrink-0 items-center gap-2">
-                {/* Mobile-only right-panel toggle, hidden at desk+. */}
-                <Button
-                  data-testid="mobile-panel-open"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Toggle sandbox & approvals panel"
-                  title="Sandbox & approvals"
-                  aria-pressed={drawer === "panel"}
-                  onClick={() => mobileNav.toggle("panel")}
-                  className="text-muted-foreground desk:hidden"
-                >
-                  <PanelRight />
-                </Button>
-                <PopOutChatButton />
-              </div>
-            )}
-          </header>
+          {/* Mobile-only view links beside the drawer toggle, hidden at desk+. */}
+          <GlobalHeader label={chat ? undefined : (PAGE_TITLES[view] ?? contribView?.label)} phoneExtras={<PhoneViewLinks />} />
           <UpdateBanner />
           {view === "settings" ? (
             <div className="min-h-0 flex-1">

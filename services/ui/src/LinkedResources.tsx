@@ -6,7 +6,7 @@
  */
 
 import { useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 
 import type { ConversationLink } from "./client.js";
 import { useSessions } from "./sessions.js";
@@ -38,20 +38,21 @@ export function LinkedResourcesPanel({ links }: { links: ConversationLink[] }) {
   const isOpen = open ?? links.length < AUTO_COLLAPSE_AT;
 
   return (
-    <div className="border-t text-sm" data-testid="linked-resources">
+    <div className="border-t border-sidebar-border px-2 py-2 text-sm" data-testid="linked-resources">
       <Button
         variant="ghost"
-        size="sm"
-        className="w-full justify-between text-muted-foreground"
+        size="xs"
+        // GitHub list-group heading, the same as the sidebar's Starred / Recent headers.
+        className="w-full justify-start gap-1.5 px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground"
         onClick={() => setOpen(!isOpen)}
         data-testid="linked-resources-toggle"
         aria-expanded={isOpen}
       >
+        <ChevronRight aria-hidden className={"size-3.5 shrink-0 transition-transform " + (isOpen ? "rotate-90" : "")} />
         <span>Linked ({links.length})</span>
-        {isOpen ? <ChevronDown aria-hidden className="size-3.5" /> : <ChevronRight aria-hidden className="size-3.5" />}
       </Button>
       {isOpen && (
-        <ul className="px-2 pb-2">
+        <ul className="mt-1 flex flex-col gap-px">
           {links.map((l, i) => (
             <li key={`${l.source}-${l.resourceType}-${i}`} data-testid="linked-resource">
               {l.url ? (
@@ -59,14 +60,14 @@ export function LinkedResourcesPanel({ links }: { links: ConversationLink[] }) {
                   href={l.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex items-center gap-2 rounded px-2 py-1 hover:bg-accent"
+                  className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-sidebar-accent/60"
                   title={linkLabel(l)}
                 >
                   <LinkIcon link={l} />
                   <LinkText link={l} />
                 </a>
               ) : (
-                <span className="flex items-center gap-2 px-2 py-1" title={linkLabel(l)}>
+                <span className="flex items-center gap-2 px-2 py-1.5" title={linkLabel(l)}>
                   <LinkIcon link={l} />
                   <LinkText link={l} />
                 </span>

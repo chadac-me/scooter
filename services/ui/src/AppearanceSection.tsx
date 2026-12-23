@@ -2,7 +2,7 @@
 import type { CSSProperties } from "react";
 import { Check } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { BoxTitle } from "@/components/ui/box";
 import { cn } from "@/lib/utils";
 import { activeTheme, fixedAppearance, themeStore, useThemeState, type Theme, type ThemeMode, type ThemeVariant } from "./theme.js";
 
@@ -19,7 +19,7 @@ function Swatch({ variant }: { variant: ThemeVariant }) {
     <div
       data-testid="theme-swatch"
       data-appearance={variant.appearance}
-      className={cn(variant.appearance, "flex flex-1 items-center gap-2 rounded border bg-background px-2 py-1.5")}
+      className={cn(variant.appearance, "flex min-w-0 flex-1 items-center gap-2 rounded-md border bg-background px-2 py-1.5")}
       style={vars}
     >
       <span className="text-sm font-medium text-foreground">Aa</span>
@@ -43,21 +43,21 @@ function ThemeCard({ theme, selected, isDefault }: { theme: Theme; selected: boo
       data-testid={`theme-option-${theme.id}`}
       onClick={() => themeStore.setTheme(theme.id)}
       className={cn(
-        "flex flex-col gap-2 rounded-md border p-3 text-left transition-colors hover:bg-accent/50",
-        selected && "border-ring ring-1 ring-ring",
+        "flex min-w-0 flex-col overflow-hidden rounded-md border bg-card text-left text-card-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+        selected ? "border-brand ring-1 ring-brand" : "hover:border-muted-foreground/40",
       )}
     >
-      <span className="flex items-center gap-2">
-        <span className="font-medium">{theme.name}</span>
-        <span className="text-xs text-muted-foreground">{fixed ? `${fixed} only` : "light + dark"}</span>
+      <span className="flex min-w-0 items-center gap-2 border-b bg-muted px-3 py-2 text-sm">
+        <span className="truncate font-semibold">{theme.name}</span>
         {isDefault && (
-          <span data-testid="theme-default-badge" className="rounded-sm border px-1 text-xs text-muted-foreground">
+          <span data-testid="theme-default-badge" className="shrink-0 rounded-full border px-2 text-xs leading-5 font-medium text-muted-foreground">
             Default
           </span>
         )}
-        {selected && <Check className="ml-auto size-4 text-brand" aria-hidden />}
+        <span className="ml-auto shrink-0 text-xs text-muted-foreground">{fixed ? `${fixed} only` : "light + dark"}</span>
+        {selected && <Check className="size-4 shrink-0 text-brand" aria-hidden />}
       </span>
-      <span className="flex flex-col gap-1.5 sm:flex-row">
+      <span className="flex flex-col gap-2 p-3 sm:flex-row">
         {theme.variants.map((v) => (
           <Swatch key={v.appearance} variant={v} />
         ))}
@@ -71,42 +71,46 @@ export function AppearanceSection() {
   const active = activeTheme(state);
   const fixed = fixedAppearance(active);
   return (
-    <section data-testid="appearance-section" className="flex flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <div>
-          <h2 className="font-medium">Theme</h2>
-          <p className="text-sm text-muted-foreground">Your choice is saved to your account and follows you to other devices.</p>
-        </div>
-        <div role="radiogroup" aria-label="Theme" className="grid gap-2 sm:grid-cols-2">
+    <section data-testid="appearance-section" className="flex flex-col gap-8">
+      <div className="flex flex-col">
+        <BoxTitle description="Your choice is saved to your account and follows you to other devices.">Theme</BoxTitle>
+        <div role="radiogroup" aria-label="Theme" className="mt-2 grid gap-4 sm:grid-cols-2">
           {state.themes.map((t) => (
             <ThemeCard key={t.id} theme={t} selected={t.id === active.id} isDefault={t.id === state.defaultId} />
           ))}
         </div>
       </div>
-      <div className="flex flex-col gap-3">
-        <div>
-          <h2 className="font-medium">Mode</h2>
-          <p className="text-sm text-muted-foreground">
-            {fixed
+      <div className="flex flex-col">
+        <BoxTitle
+          description={
+            fixed
               ? `${active.name} has only a ${fixed} variant.`
-              : "System follows your device. The sun/moon button in the header switches this too."}
-          </p>
-        </div>
-        <div role="radiogroup" aria-label="Mode" className="flex gap-1">
-          {MODES.map((m) => (
-            <Button
-              key={m.id}
-              variant={state.mode === m.id ? "default" : "outline"}
-              size="sm"
-              role="radio"
-              aria-checked={state.mode === m.id}
-              data-testid={`theme-mode-${m.id}`}
-              disabled={fixed !== undefined}
-              onClick={() => themeStore.setMode(m.id)}
-            >
-              {m.label}
-            </Button>
-          ))}
+              : "System follows your device. The sun/moon button in the header switches this too."
+          }
+        >
+          Mode
+        </BoxTitle>
+        <div role="radiogroup" aria-label="Mode" className="mt-2 inline-flex self-start rounded-md border bg-muted p-0.5">
+          {MODES.map((m) => {
+            const on = state.mode === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                data-testid={`theme-mode-${m.id}`}
+                disabled={fixed !== undefined}
+                onClick={() => themeStore.setMode(m.id)}
+                className={cn(
+                  "h-7 rounded-[5px] px-4 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+                  on ? "bg-card font-medium text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {m.label}
+              </button>
+            );
+          })}
         </div>
       </div>
     </section>

@@ -76,6 +76,6 @@ describe("RightPanel", () => {
     expect(html).not.toContain("approve the deploy?");
     // The approvals badge is the alert variant.
     expect(html).toContain('data-testid="right-panel-badge-approvals"');
-    expect(html).toMatch(/right-panel-badge-approvals"[^>]*data-alert="true"/);
+    expect(html).toMatch(/<[^>]*data-alert="true"[^>]*right-panel-badge-approvals"|right-panel-badge-approvals"[^>]*data-alert="true"/);
   });
 });

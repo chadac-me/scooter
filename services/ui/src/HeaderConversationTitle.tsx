@@ -251,7 +251,7 @@ export function HeaderConversationTitle({ actions = false }: { actions?: boolean
             data-testid="header-conversation-title"
             title={title}
             data-draft={draft ? "true" : undefined}
-            className={cn("min-w-0 truncate text-[13.5px] text-muted-foreground desk:max-w-[32rem]", draft && "italic")}
+            className={cn("min-w-0 truncate text-sm font-semibold text-foreground desk:max-w-[32rem]", draft && "font-normal italic text-muted-foreground")}
           >
             {title}
           </span>

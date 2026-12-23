@@ -10,7 +10,9 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { hasId, type MaybeConversationId } from "./conversation.js";
 import { formatPreset, grantStatusLine, splitGrants, type Grant, type GrantVerb } from "./grants.js";
 import { SourceBadge } from "./sourceIcon.js";
+import { Box, BoxHeader } from "@/components/ui/box";
 import { Button } from "@/components/ui/button";
+import { Counter } from "@/components/ui/underline-nav";
 import { cn } from "@/lib/utils";
 
 const POLL_MS = 30_000;
@@ -87,44 +89,48 @@ export function GrantsPanel({
   };
 
   return (
-    <section className="mt-5 border-t pt-3" data-testid="grants-section" aria-label="Grants">
-      <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Grants</h3>
-      {grants.length === 0 ? (
-        <p className="text-sm text-muted-foreground" data-testid="grants-empty">
-          No grants. Some approvals let the agent keep access for a while; those show here.
-        </p>
-      ) : (
-        <>
-          <p className="mb-2 text-xs text-muted-foreground">Active ({active.length})</p>
-          {active.length === 0 && <p className="mb-2 text-sm text-muted-foreground">Nothing is granted right now.</p>}
-          <ul className="flex flex-col gap-2" data-testid="grants-active">
-            {active.map((g) => (
-              <GrantRow key={`${g.contrib}/${g.id}`} grant={g} now={now} act={act} />
-            ))}
-          </ul>
-          {inactive.length > 0 && (
-            <div className="mt-3">
-              <button
-                type="button"
-                data-testid="grants-inactive-toggle"
-                aria-expanded={showInactive}
-                onClick={() => setShowInactive(!showInactive)}
-                className="-ml-1 flex items-center gap-1 rounded px-1 text-xs text-muted-foreground hover:text-foreground"
-              >
-                {showInactive ? <ChevronDown className="size-3.5" aria-hidden /> : <ChevronRight className="size-3.5" aria-hidden />}
-                Inactive ({inactive.length})
-              </button>
-              {showInactive && (
-                <ul className="mt-2 flex flex-col gap-2" data-testid="grants-inactive">
-                  {inactive.map((g) => (
-                    <GrantRow key={`${g.contrib}/${g.id}`} grant={g} now={now} act={act} />
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-        </>
-      )}
+    <section className="mt-6" data-testid="grants-section" aria-label="Grants">
+      <Box>
+        <BoxHeader title="Standing grants" className="px-3 py-2">
+          {active.length > 0 && <Counter>{active.length}</Counter>}
+        </BoxHeader>
+        {grants.length === 0 ? (
+          <p className="px-3 py-3 text-sm text-muted-foreground" data-testid="grants-empty">
+            No grants. Some approvals let the agent keep access for a while; those show here.
+          </p>
+        ) : (
+          <>
+            <p className="border-b px-3 py-1.5 text-xs font-semibold text-muted-foreground">Active ({active.length})</p>
+            {active.length === 0 && <p className="px-3 py-3 text-sm text-muted-foreground">Nothing is granted right now.</p>}
+            <ul data-testid="grants-active">
+              {active.map((g) => (
+                <GrantRow key={`${g.contrib}/${g.id}`} grant={g} now={now} act={act} />
+              ))}
+            </ul>
+            {inactive.length > 0 && (
+              <div className="border-t">
+                <button
+                  type="button"
+                  data-testid="grants-inactive-toggle"
+                  aria-expanded={showInactive}
+                  onClick={() => setShowInactive(!showInactive)}
+                  className="flex w-full items-center gap-1 bg-muted/50 px-3 py-1.5 text-left text-xs font-semibold text-muted-foreground hover:text-foreground"
+                >
+                  {showInactive ? <ChevronDown className="size-3.5" aria-hidden /> : <ChevronRight className="size-3.5" aria-hidden />}
+                  Inactive ({inactive.length})
+                </button>
+                {showInactive && (
+                  <ul className="border-t" data-testid="grants-inactive">
+                    {inactive.map((g) => (
+                      <GrantRow key={`${g.contrib}/${g.id}`} grant={g} now={now} act={act} />
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </Box>
     </section>
   );
 }
@@ -159,7 +165,7 @@ function GrantRow({
 
   return (
     <li
-      className={cn("rounded-lg border p-2.5", live ? "bg-muted/40" : "bg-background opacity-80")}
+      className={cn("px-3 py-2.5 text-sm [&+&]:border-t", !live && "opacity-80")}
       data-testid="grant"
       data-grant-id={g.id}
       data-status={g.status}
@@ -169,7 +175,7 @@ function GrantRow({
           <SourceBadge source={g.contrib} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium leading-snug" data-testid="grant-title">
+          <p className="break-words font-medium leading-snug" data-testid="grant-title">
             {g.title}
           </p>
           <p
@@ -209,8 +215,7 @@ function GrantRow({
             <Button
               key={m}
               variant="secondary"
-              size="sm"
-              className="h-7 px-2 text-xs"
+              size="xs"
               disabled={busy}
               data-testid="grant-preset"
               data-minutes={m}
@@ -222,8 +227,8 @@ function GrantRow({
           {folded && picked.verb === "extend" && (
             <Button
               variant="secondary"
-              size="sm"
-              className={cn("h-7 px-2 text-xs", pin.allowed === false && "cursor-not-allowed")}
+              size="xs"
+              className={cn(pin.allowed === false && "cursor-not-allowed")}
               disabled={busy || pin.allowed === false}
               title={pin.allowed === false ? BLOCKED_TITLE : undefined}
               data-testid="grant-preset"
@@ -259,9 +264,8 @@ function VerbButton({
   return (
     <Button
       variant="outline"
-      size="sm"
+      size="xs"
       className={cn(
-        "h-7 px-2 text-xs",
         v.verb === "revoke" && "text-destructive hover:text-destructive",
         blocked && "cursor-not-allowed",
       )}
@@ -273,7 +277,7 @@ function VerbButton({
       onClick={onClick}
     >
       {v.label}
-      {v.presets_minutes.length > 0 && <ChevronDown className="ml-0.5 size-3" aria-hidden />}
+      {v.presets_minutes.length > 0 && <ChevronDown aria-hidden />}
     </Button>
   );
 }

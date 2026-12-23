@@ -1,12 +1,13 @@
 /**
  * PanelSection: one collapsible section of the Session tab, with a left chevron, a
- * label and a count badge. The body stays mounted while collapsed, so a contrib
+ * label and a Counter. The body stays mounted while collapsed, so a contrib
  * panel inside keeps its badge count current. The open state persists per browser.
  */
 
 import { useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 
+import { Counter } from "@/components/ui/underline-nav";
 import { cn } from "@/lib/utils";
 
 const STORAGE_PREFIX = "scooter-panel-section-";
@@ -33,27 +34,27 @@ export function PanelSection({
   };
   const bodyId = `right-panel-section-body-${id}`;
   return (
-    <section data-testid={`right-panel-section-${id}`} data-open={open ? "true" : "false"} data-tour={anchor}>
+    // GitHub's repo sidebar: sections divide with hairlines rather than sitting in boxes.
+    <section data-testid={`right-panel-section-${id}`} data-open={open ? "true" : "false"} data-tour={anchor} className="border-t">
       <button
         type="button"
         data-testid={`right-panel-section-toggle-${id}`}
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={toggle}
-        className="-ml-1 flex w-full items-center gap-1 rounded px-1 py-1 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+        className="flex w-full items-center justify-between gap-2 rounded-md py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} aria-hidden />
-        <span className="truncate">{label}</span>
+        <span className="flex min-w-0 items-center gap-1">
+          <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} aria-hidden />
+          <span className="truncate">{label}</span>
+        </span>
         {count > 0 && (
-          <span
-            data-testid={`right-panel-section-badge-${id}`}
-            className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-xs font-normal normal-case tracking-normal"
-          >
+          <Counter data-testid={`right-panel-section-badge-${id}`} className="normal-case tracking-normal">
             {count}
-          </span>
+          </Counter>
         )}
       </button>
-      <div id={bodyId} hidden={!open} className="pt-1.5">
+      <div id={bodyId} hidden={!open} className="pb-3">
         {children}
       </div>
     </section>
