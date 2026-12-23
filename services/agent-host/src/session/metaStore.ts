@@ -29,6 +29,8 @@ export interface MetaStore {
   touchActivity(id: SessionId, at: number, web?: { service?: string }): Promise<void>;
   /** Record a run starting (`running`) or ending at `at`, for the sidebar's active/unread dot. */
   setRunState(id: SessionId, running: boolean, at: number): Promise<void>;
+  /** Record why the run is held for cluster capacity, or null once it is not. */
+  setCapacityWait(id: SessionId, reason: string | null): Promise<void>;
   /** The persisted lastActivityAt, or undefined when there is no row. */
   readLastActivity(id: SessionId): Promise<number | undefined>;
   /** Last web-service traffic, undefined when none; throws. */
@@ -241,11 +243,23 @@ export function createPgMetaStore(config: PgMetaStoreConfig): MetaStore {
         } else {
           await db
             .update(conversations)
-            .set({ runStartedAt: null, lastReplyAt: sql`GREATEST(COALESCE(${conversations.lastReplyAt}, 0), ${at})` })
+            .set({
+              runStartedAt: null,
+              capacityWait: null,
+              lastReplyAt: sql`GREATEST(COALESCE(${conversations.lastReplyAt}, 0), ${at})`,
+            })
             .where(eq(conversations.id, id));
         }
       } catch (e) {
         log.error("setRunState failed (sidebar turn state not persisted)", { conversation_id: id, error: formatError(e) });
+      }
+    },
+
+    async setCapacityWait(id, reason) {
+      try {
+        await db.update(conversations).set({ capacityWait: reason }).where(eq(conversations.id, id));
+      } catch (e) {
+        log.error("setCapacityWait failed (sidebar capacity wait not persisted)", { conversation_id: id, error: formatError(e) });
       }
     },
 

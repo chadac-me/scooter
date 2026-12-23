@@ -433,6 +433,23 @@ func TestPgNotifyKindSeparatesActivityFromMeta(t *testing.T) {
 		}
 	})
 
+	t.Run("a capacity wait is meta, read back on the row", func(t *testing.T) {
+		// The board's "waiting for capacity" must not lag behind the activity window (#1653).
+		insertConv(t, pool, "c-held", "", "")
+		conn := listen(t)
+		if _, err := pool.Exec(ctx,
+			`UPDATE conversations SET capacity_wait = 'pod Pending (Unschedulable)' WHERE id = 'c-held'`); err != nil {
+			t.Fatal(err)
+		}
+		if c := next(t, conn, "c-held"); c.activityOnly() {
+			t.Fatalf("a capacity wait must not be throttled, got kind=%q", c.Kind)
+		}
+		row, err := (&Store{pool: pool}).ConversationByID(ctx, "c-held")
+		if err != nil || row == nil || row.CapacityWait == nil || *row.CapacityWait != "pod Pending (Unschedulable)" {
+			t.Fatalf("row = %+v, err = %v", row, err)
+		}
+	})
+
 	t.Run("a title edit is meta even when activity moves with it", func(t *testing.T) {
 		// saveMeta writes every column at once, so the real mixed update must not be throttled:
 		// a rename delayed behind an activity window is a visibly laggy sidebar.

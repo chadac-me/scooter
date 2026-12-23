@@ -58,6 +58,7 @@ export const conversations = pgTable("conversations", {
 	runStartedAt: bigint("run_started_at", { mode: "number" }),
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	lastReplyAt: bigint("last_reply_at", { mode: "number" }),
+	capacityWait: text("capacity_wait"),
 	visibility: text().default('shared').notNull(),
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	sealedAt: bigint("sealed_at", { mode: "number" }),

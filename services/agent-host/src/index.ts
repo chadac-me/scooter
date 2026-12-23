@@ -75,7 +75,7 @@ import { createAcpClient, type BlockingTool } from "./acp/client.js";
 import { createRecorder } from "./transcript/recorder.js";
 import { createSandboxExecBackend, connectSandbox } from "./exec/sandboxExec.js";
 import { bumpSandboxEpoch, createEpochConnector, sandboxEpoch } from "./exec/deferredConnect.js";
-import { failedPodWait, formatPodWait, podWaitStatus } from "./exec/podReadiness.js";
+import { failedPodWait, formatPodWait, isCapacityWait, podWaitStatus } from "./exec/podReadiness.js";
 import { createLocalSandboxApiClient } from "./exec/localExec.js";
 import { oomKillNote } from "./exec/oomKills.js";
 import { resolvePodTarget, sandboxContainerOomSince, sandboxPodReady, waitForSandboxPod } from "./exec/k8sExec.js";
@@ -237,6 +237,8 @@ export interface AgentHostConfig {
   firstActivityTimeoutMs: number;
   // Sandbox cold-start budget (ms) for setup and pod waits; 0 = off.
   sandboxWaitMs: number;
+  /** Max ms a run waits for cluster capacity before parking in the queue; 0 waits until idle-suspend. */
+  sandboxCapacityWaitMs: number;
   /** Liveness probe cadence (ms) at which an active run checks the agent process is alive,
    *  force-terminating only when it has died; 0 = off. */
   livenessProbeMs: number;
@@ -291,6 +293,8 @@ export function configFromEnv(): AgentHostConfig & AgentHostConfigExtra {
     firstActivityTimeoutMs: Number(process.env.FIRST_ACTIVITY_TIMEOUT_MS ?? 60 * 1000),
     // Sandbox cold-start budget; SANDBOX_WAIT_MS=0 disables.
     sandboxWaitMs: Number(process.env.SANDBOX_WAIT_MS ?? 5 * 60 * 1000),
+    // An Unschedulable pod's give-up cap; 0 leaves it to IDLE_SUSPEND_MS, which keeps the message.
+    sandboxCapacityWaitMs: Number(process.env.SANDBOX_CAPACITY_WAIT_MS ?? 0),
     livenessProbeMs: Number(process.env.AGENT_LIVENESS_PROBE_MS ?? 30 * 1000),
     fakeSandbox,
     // The default model and the offered ids are derived from the catalog.
@@ -845,6 +849,9 @@ export async function main(
       if (event.type === "RUN_STARTED") void metaStore.setRunState(id, true, at);
       // An interrupt (awaiting approval) ends the turn too: the agent is waiting on the user.
       else if (event.type === "RUN_FINISHED" || event.type === "RUN_ERROR") void metaStore.setRunState(id, false, at);
+      // The card's "waiting for capacity"; a run's end clears it in setRunState.
+      else if (event.type === "RUN_RETRYING" && event.code === "sandbox_capacity") void metaStore.setCapacityWait(id, event.reason ?? "");
+      else if (event.type === "CAPACITY_WAIT_ENDED") void metaStore.setCapacityWait(id, null);
     });
   }
   if (awaitingInput) {
@@ -2866,7 +2873,18 @@ export async function main(
     const bridge = createSessionBridge({
       conversationId,
       sandboxReady,
-      sandboxNotReady: () => failedPodWait(sandbox),
+      // No node has room yet: a wait for capacity, not a failed pod.
+      sandboxNotReady: () => {
+        const why = failedPodWait(sandbox);
+        return isCapacityWait(why) ? undefined : why;
+      },
+      sandboxCapacity: config.fakeSandbox
+        ? undefined
+        : async () => {
+            const why = await waitForSandboxPod(sandbox, { timeoutMs: CAPACITY_PROBE_MS });
+            return isCapacityWait(why) ? why : undefined;
+          },
+      capacityWaitMs: config.sandboxCapacityWaitMs,
       sandboxWaiting: () => {
         const w = podWaitStatus(sandbox);
         return w && formatPodWait(w);
@@ -3033,6 +3051,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 }
 
 const CALLER_WARN_INTERVAL_MS = 60_000;
+/** How long one capacity probe watches the pod before reporting it still Unschedulable. */
+const CAPACITY_PROBE_MS = 5_000;
 
 /** Counts each caller-auth verdict and warns about failures at most once a minute. */
 function callerVerdictReporter(metrics: MetricsSink): (verdict: CallerVerdict, req: import("node:http").IncomingMessage) => void {

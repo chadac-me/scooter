@@ -486,6 +486,32 @@ describe("IntegrityAgent", () => {
     agent.dispose();
   });
 
+  it("a sandbox_capacity RUN_RETRYING reports the capacity wait and its reason", async () => {
+    const why = "pod Pending (Unschedulable); FailedScheduling: 3 Insufficient cpu";
+    const frames = [
+      { kind: "event", event: { type: "RUN_STARTED", threadId: "c1", runId: "r1" } },
+      { kind: "event", event: { type: "RUN_RETRYING", threadId: "c1", attempt: 0, max: 5, delayMs: 15000, code: "sandbox_capacity", reason: why } },
+      { kind: "synced" },
+    ];
+    const agent = createIntegrityAgent({ baseUrl: "http://host", conversationId: "c1", fetchImpl: sseFetch(frames) });
+    await foldTo(agent);
+    expect(agent.getRunRetrying()).toEqual({ attempt: 0, max: 5, waitingForCapacity: why });
+    agent.dispose();
+  });
+
+  it("CAPACITY_WAIT_ENDED clears the capacity wait mid-run (the pod got its node)", async () => {
+    const frames = [
+      { kind: "event", event: { type: "RUN_STARTED", threadId: "c1", runId: "r1" } },
+      { kind: "event", event: { type: "RUN_RETRYING", threadId: "c1", attempt: 0, max: 5, delayMs: 15000, code: "sandbox_capacity", reason: "x (Unschedulable)" } },
+      { kind: "event", event: { type: "CAPACITY_WAIT_ENDED", threadId: "c1" } },
+      { kind: "synced" },
+    ];
+    const agent = createIntegrityAgent({ baseUrl: "http://host", conversationId: "c1", fetchImpl: sseFetch(frames) });
+    await foldTo(agent);
+    expect(agent.getRunRetrying()).toBeNull();
+    agent.dispose();
+  });
+
   it("a RUN_STARTED after RUN_RETRYING CLEARS the retrying state (the retry succeeded)", async () => {
     const frames = [
       { kind: "event", event: { type: "RUN_ERROR", message: "died", code: "agent_process_died" } },

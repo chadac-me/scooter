@@ -69,6 +69,8 @@ CREATE TABLE "conversations" (
   "run_started_at"   bigint NULL,
   -- When the last run ended; the UI compares it to its last-seen mark for "unread".
   "last_reply_at"    bigint NULL,
+  -- Why the run in flight is held for a node with room (an Unschedulable pod); NULL otherwise.
+  "capacity_wait"    text NULL,
   -- shared (anyone signed in) | private (the owner only). A private row always has an owner.
   "visibility"       text NOT NULL DEFAULT 'shared' CHECK ("visibility" IN ('shared', 'private')),
   -- Forever-private, never cleared; set on the whole tree, and a new subagent copies its parent.

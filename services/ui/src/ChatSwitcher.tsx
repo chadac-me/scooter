@@ -16,6 +16,7 @@ export function memberState(s: Session): string {
   const dot = turnDot(s);
   if (dot === "question") return "waiting on you";
   if (dot === "active") return "working";
+  if (dot === "capacity") return "waiting for capacity";
   if (dot === "failed") return "failed";
   if (s.status === "suspended") return "suspended";
   if (s.status === "ended") return "ended";

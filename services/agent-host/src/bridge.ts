@@ -113,10 +113,12 @@ type AguiEventBase =
   | { type: "RUN_ERROR"; message: string; code?: string }
   // Emitted when a run failed transiently and the pump is about to retry the same batch after
   // `delayMs`; not a terminal event.
-  | { type: "RUN_RETRYING"; threadId: ThreadId; attempt: number; max: number; delayMs: number; code?: string }
+  | { type: "RUN_RETRYING"; threadId: ThreadId; attempt: number; max: number; delayMs: number; code?: string; reason?: string }
   // A user Stop persists this before the kill takes effect, so a later owner's
   // dangling-run check terminates the run instead of resuming it.
   | { type: "CANCEL_REQUESTED"; threadId: ThreadId; runId: RunId }
+  // A run held for cluster capacity got its node; not a terminal event.
+  | { type: "CAPACITY_WAIT_ENDED"; threadId: ThreadId }
   | { type: "TEXT_MESSAGE_START"; messageId: string; role: "assistant" | "user" }
   | { type: "TEXT_MESSAGE_CONTENT"; messageId: string; delta: string }
   | { type: "TEXT_MESSAGE_END"; messageId: string }
@@ -212,6 +214,8 @@ interface RunResult {
   retryable: boolean;
   /** Owed once after being cut off mid-work. */
   resume?: string;
+  /** Gave up waiting for cluster capacity; the batch goes back in the queue. */
+  parked?: boolean;
 }
 
 /** A provider's ACP session and what it has seen. */
@@ -404,7 +408,14 @@ export interface SessionBridge {
   cancel(runId?: RunId, userInitiated?: boolean): Promise<void>;
   stop(): Promise<void>;
   /** Snapshot of the run queue for observability and the force-interrupt timer. */
-  queueState(): { running: boolean; currentRunMs: number; queued: number; maxQueuedPriority: number };
+  queueState(): {
+    running: boolean;
+    currentRunMs: number;
+    queued: number;
+    maxQueuedPriority: number;
+    /** Why the run is held for cluster capacity; such a conversation is idle, not busy. */
+    waitingForCapacity?: string;
+  };
 
   /** Remove every queued item and return it for persistence across a bridge teardown,
    *  rejecting each drained prompt() and emitting a clearing QUEUE_UPDATED. */
@@ -491,6 +502,14 @@ export interface BridgeDeps {
   sandboxNotReady?: () => string | undefined;
   /** The pod wait in progress, e.g. "the sandbox pod has not been Ready for 5m (…)". */
   sandboxWaiting?: () => string | undefined;
+  /** Probes the pod; resolves why it is Pending for cluster capacity (Unschedulable), else
+   *  undefined. Such a run waits instead of being retried as wedged. */
+  sandboxCapacity?: () => Promise<string | undefined>;
+  /** How often a run waiting for capacity re-probes (default 15_000). */
+  capacityPollMs?: number;
+  /** Give up waiting for capacity after this many ms and put the run back in the queue
+   *  (default 0: wait until the run is cancelled or the conversation idle-suspends). */
+  capacityWaitMs?: number;
   /** The ACP client, or an async factory that creates one on first start(), wrapped into a
    *  one-entry provider registry; mutually exclusive with `acpProviders`. */
   acpClient?: AcpClient | (() => Promise<AcpClient>);
@@ -656,6 +675,50 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
   const RETRY_MAX = deps.deathRetryMax ?? 5;
   const RETRY_BASE_MS = deps.deathRetryBaseMs ?? 500;
   const RETRY_CAP_MS = deps.deathRetryCapMs ?? 30_000;
+  const capacityPollMs = deps.capacityPollMs ?? 15_000;
+  const capacityWaitMs = deps.capacityWaitMs ?? 0;
+  // Set while a run is held because the pod has no node to run on (#1653).
+  let capacityWait: { reason: string; since: number } | undefined;
+  // Set once a capacity wait hit its cap: the batch sits in the queue until the next prompt.
+  let parked = false;
+  // The given-up wait's reason, until a new message retries it.
+  let parkedFor: string | undefined;
+  // Bumped per prompt(): a message that lands while a run gives up retries it, not parks it.
+  let promptSeq = 0;
+  const endCapacityWait = (threadId: ThreadId) => {
+    if (!capacityWait) return;
+    capacityWait = undefined;
+    emit({ type: "CAPACITY_WAIT_ENDED", threadId });
+  };
+  const probeCapacity = async (): Promise<string | undefined> => {
+    if (!deps.sandboxCapacity || closed) return undefined;
+    return deps.sandboxCapacity().catch(() => undefined);
+  };
+  /** Record a capacity wait; false once it has outlasted capacityWaitMs. */
+  const holdForCapacity = (threadId: ThreadId, reason: string, attempt: number): boolean => {
+    const changed = capacityWait?.reason !== reason;
+    if (!capacityWait) log.warn("run waiting for cluster capacity", { reason, cap_ms: capacityWaitMs });
+    capacityWait = { reason, since: capacityWait?.since ?? Date.now() };
+    if (capacityWaitMs > 0 && Date.now() - capacityWait.since >= capacityWaitMs) return false;
+    if (changed) {
+      emit({ type: "RUN_RETRYING", threadId, attempt, max: RETRY_MAX, delayMs: capacityPollMs, code: "sandbox_capacity", reason });
+    }
+    return true;
+  };
+  const capacityGiveUp = (reason: string) => {
+    const waited = Math.round((Date.now() - (capacityWait?.since ?? Date.now())) / 60_000);
+    log.warn("gave up waiting for cluster capacity; the message stays queued", { reason, waited_min: waited });
+    // The RUN_ERROR below ends the wait; a later prompt starts a fresh one.
+    capacityWait = undefined;
+    parkedFor = reason;
+    emit({
+      type: "RUN_ERROR",
+      message:
+        `Waited ${waited}m for cluster capacity to start the sandbox (${reason}). ` +
+        "Nothing was sent to the agent and your message is still queued; it runs with your next message.",
+      code: "sandbox_capacity",
+    });
+  };
   // Resume prompts the bridge injected, so one never triggers another.
   const resumeInputs = new WeakSet<PromptInput>();
   // Retried on a reset session already; stops an invalid prompt.
@@ -869,6 +932,8 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     retryable?: boolean;
     // Prompt the pump resumes with after a mid-work cut-off.
     resume?: string;
+    // Gave up waiting for cluster capacity; the pump re-queues the batch.
+    parked?: boolean;
     // The latest reply, for Stop's last_assistant_message.
     lastText: string;
     // Hook feedback delivered when the agent tries to stop.
@@ -1288,30 +1353,50 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
 
     // Setup timeout: nothing reached the agent, so nothing to cancel.
     if (setupTimeoutMs > 0) {
-      st.setupTimer = setTimeout(() => {
+      const onDeadline = async () => {
         if (st.ended || st.terminated) return;
+        const armed = st.setupTimer;
+        // A pod with no node to run on is waiting for capacity, not wedged: keep waiting.
+        const capacity = await probeCapacity();
+        if (st.ended || st.terminated || st.setupTimer !== armed) return;
+        if (capacity && holdForCapacity(input.threadId, capacity, 0)) {
+          st.setupTimer = setTimeout(() => void onDeadline(), capacityPollMs);
+          return;
+        }
+        if (!capacity && capacityWait) {
+          // Scheduled: what's left of setup gets a full deadline.
+          endCapacityWait(input.threadId);
+          st.setupTimer = setTimeout(() => void onDeadline(), setupTimeoutMs);
+          return;
+        }
         st.ended = true;
         st.terminated = true;
         outcome = "error";
-        log.warn("run setup timed out before the prompt was sent", {
-          run_id: st.runId,
-          waited_ms: setupTimeoutMs,
-          retryable: true,
-        });
-        const waiting = deps.sandboxWaiting?.();
-        emit({
-          type: "RUN_ERROR",
-          message:
-            `The agent session wasn't ready within ${Math.round(setupTimeoutMs / 1000)}s ` +
-            (waiting ? `: ${waiting}. ` : "(sandbox start, MCP servers or session creation). ") +
-            "Nothing was sent to the agent; the run will be retried.",
-          code: "setup_timeout",
-        });
-        st.retryable = true;
-        dropCachedSession("setup did not finish before the deadline");
+        if (capacity) {
+          capacityGiveUp(capacity);
+          st.parked = true;
+        } else {
+          log.warn("run setup timed out before the prompt was sent", {
+            run_id: st.runId,
+            waited_ms: setupTimeoutMs,
+            retryable: true,
+          });
+          const waiting = deps.sandboxWaiting?.();
+          emit({
+            type: "RUN_ERROR",
+            message:
+              `The agent session wasn't ready within ${Math.round(setupTimeoutMs / 1000)}s ` +
+              (waiting ? `: ${waiting}. ` : "(sandbox start, MCP servers or session creation). ") +
+              "Nothing was sent to the agent; the run will be retried.",
+            code: "setup_timeout",
+          });
+          st.retryable = true;
+          dropCachedSession("setup did not finish before the deadline");
+        }
         setupAbort.abort();
         signalWedged();
-      }, setupTimeoutMs);
+      };
+      st.setupTimer = setTimeout(() => void onDeadline(), setupTimeoutMs);
     }
 
     // Liveness watchdog: force-terminates a run only when the agent process has died without
@@ -1408,7 +1493,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     // Ended during setup: skip the rest, nothing was sent.
     const endedBeforeSend = () => {
       log.warn("run ended before its prompt was sent; not sending it", { run_id: st.runId });
-      return { runId, retryable: st.retryable === true, resume: st.resume };
+      return { runId, retryable: st.retryable === true, resume: st.resume, parked: st.parked };
     };
 
     // A Stop during setup has no agent turn to cancel, so end the run here.
@@ -1566,6 +1651,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           st.abortSetup = undefined;
           if (st.setupTimer) clearTimeout(st.setupTimer);
           st.setupTimer = undefined;
+          endCapacityWait(input.threadId);
           if (!st.sawActivity) armActivityWatchdog();
           // Brackets the one call that can hang, naming its provider.
           log.info("acp prompt: sending", {
@@ -1597,7 +1683,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           void client.cancel(sessionId).catch(() => {});
           // A watchdog already emitted this run's terminal event and set `retryable`, so return
           // and let the pump re-drive the batch.
-          return { runId, retryable: st.retryable === true, resume: st.resume };
+          return { runId, retryable: st.retryable === true, resume: st.resume, parked: st.parked };
         }
         stopReason = raced.stopReason;
         debug("[bridge] prompt: stopReason=%s", stopReason);
@@ -1712,7 +1798,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
         /* ignore */
       }
     }
-    return { runId, retryable: st.retryable === true, resume: st.resume };
+    return { runId, retryable: st.retryable === true, resume: st.resume, parked: st.parked };
   };
 
   // Force-interrupt: cancel the running turn once the highest-priority queued item has
@@ -1766,6 +1852,24 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     );
   };
 
+  /** Hold a failed run while its pod is Unschedulable: "none" if it never was. */
+  const waitOutCapacity = async (threadId: ThreadId, attempt: number): Promise<"none" | "scheduled" | "gave-up"> => {
+    let held = false;
+    for (;;) {
+      const reason = await probeCapacity();
+      if (!reason || closed) {
+        endCapacityWait(threadId);
+        return held ? "scheduled" : "none";
+      }
+      if (!holdForCapacity(threadId, reason, attempt)) {
+        capacityGiveUp(reason);
+        return "gave-up";
+      }
+      held = true;
+      await new Promise((r) => setTimeout(r, capacityPollMs));
+    }
+  };
+
   // Re-drive a batch with exponential backoff on a transient failure.
   const runWithRetry = async (first: PromptInput, inputs: PromptInput[]): Promise<RunResult> => {
     let res = await runPrompt(first, inputs);
@@ -1774,6 +1878,22 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     let abandoned = false;
     let notReady: string | undefined;
     for (let attempt = 1; res.retryable && attempt <= RETRY_MAX; attempt++) {
+      // Waiting for capacity doesn't spend the retry budget.
+      const held = await waitOutCapacity(first.threadId, attempt - 1);
+      if (closed) {
+        abandoned = true;
+        break;
+      }
+      if (held === "gave-up") {
+        res = { ...res, retryable: false, parked: true };
+        break;
+      }
+      if (held === "scheduled") {
+        attempt--;
+        res = await runPrompt(first, inputs, true);
+        attempts++;
+        continue;
+      }
       // Each retry would wait out the same pod deadline.
       notReady = deps.sandboxNotReady?.();
       if (notReady) break;
@@ -1816,7 +1936,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     if (pumping) return;
     pumping = true;
     try {
-      while (queue.length > 0) {
+      while (queue.length > 0 && !parked) {
         const item = topPriorityItem()!;
         // Coalesce every other queued item of the same priority tier into this run in FIFO
         // order, so a burst is read as one turn; a priority item never merges with normal
@@ -1832,6 +1952,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           // Re-drive this batch with exponential backoff on a transient failure, leaving the
           // rest of the queue untouched.
           const inputs = batch.map((b) => b.input);
+          const seqAtStart = promptSeq;
           let res = await runWithRetry(batch[0].input, inputs);
           // Only an idle queue resumes; a waiting message continues instead.
           if (res.resume && !closed && queue.length === 0) {
@@ -1839,6 +1960,14 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
             resumeInputs.add(resume);
             log.warn("auto-resuming a turn that was cut off mid-work", { run_id: res.runId });
             res = await runWithRetry(resume, [resume]);
+          }
+          if (res.parked && !closed) {
+            // Kept, not dropped: it runs with the next prompt, or a suspend persists it.
+            queue.unshift(...batch);
+            emitQueueSnapshot();
+            if (promptSeq !== seqAtStart) continue; // a new message already asked for a retry
+            parked = true;
+            break;
           }
           for (const b of batch) b.resolve(res.runId); // all coalesced items share the (last) run
         } catch (err) {
@@ -2192,6 +2321,10 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       // running, pump() drains it immediately.
       emitQueueSnapshot();
       if (priority >= PRIORITY_INTERRUPT) applyPreemption();
+      // A new message retries a run parked for capacity, with this one coalesced in.
+      parked = false;
+      parkedFor = undefined;
+      promptSeq++;
       void pump();
       return p;
     },
@@ -2233,6 +2366,8 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
         currentRunMs: currentRun?.startedAt ? Date.now() - currentRun.startedAt : 0,
         queued: queue.length,
         maxQueuedPriority: head?.priority ?? 0,
+        // A parked run is held for capacity too, so an idle sweep may persist it and free the slot.
+        ...(capacityWait || parkedFor ? { waitingForCapacity: capacityWait?.reason ?? parkedFor } : {}),
       };
     },
 

@@ -31,6 +31,8 @@ type ConversationRow struct {
 	// Turn state for the sidebar dot; both NULL until the first run.
 	RunStartedAt *int64
 	LastReplyAt  *int64
+	// Why the run is held for a node with room; nil otherwise.
+	CapacityWait *string
 	// Set while the agent waits on the user's answer, from AwaitingStore; nil otherwise.
 	AwaitingInputAt *int64
 	// "shared" or "private"; NOT NULL in the schema, and "" (a test row) reads as shared.
@@ -49,7 +51,8 @@ type ConversationRow struct {
 const conversationColumns = `id, thread_id, title, created_at, last_activity_at,
                              model, owner, parent_id, user_titled, phase, sandbox_ref,
                              run_started_at, last_reply_at, visibility, kind, origin, oneshot,
-                             CASE WHEN sealed_at IS NULL THEN NULL ELSE COALESCE(sealed_reason, '') END`
+                             CASE WHEN sealed_at IS NULL THEN NULL ELSE COALESCE(sealed_reason, '') END,
+                             capacity_wait`
 
 // scannable is satisfied by both pgx.Row and pgx.Rows, so one scan helper serves every read.
 type scannable interface {
@@ -59,7 +62,7 @@ type scannable interface {
 func scanConversation(s scannable, c *ConversationRow) error {
 	return s.Scan(&c.ID, &c.ThreadID, &c.Title, &c.CreatedAt, &c.LastActivityAt,
 		&c.Model, &c.Owner, &c.ParentID, &c.UserTitled, &c.Phase, &c.SandboxRef,
-		&c.RunStartedAt, &c.LastReplyAt, &c.Visibility, &c.Kind, &c.Origin, &c.Oneshot, &c.SealedReason)
+		&c.RunStartedAt, &c.LastReplyAt, &c.Visibility, &c.Kind, &c.Origin, &c.Oneshot, &c.SealedReason, &c.CapacityWait)
 }
 
 // Store is a read-only handle on the agent_host database, nil when no DSN is configured.

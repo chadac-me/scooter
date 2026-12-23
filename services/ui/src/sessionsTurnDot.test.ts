@@ -22,6 +22,12 @@ describe("turnDot", () => {
   it("is green while a run is in flight", () => {
     expect(turnDot({ ...base, runStartedAt: 5 })).toBe("active");
   });
+  it("says waiting for capacity while a live run is held for a node (#1653)", () => {
+    expect(turnDot({ ...base, runStartedAt: 5, capacityWait: "pod Pending (Unschedulable)" })).toBe("capacity");
+  });
+  it("ignores a capacity wait left on a row whose run has ended", () => {
+    expect(turnDot({ ...base, capacityWait: "pod Pending (Unschedulable)" })).toBe("idle");
+  });
   it("is blue for a reply newer than the last one seen", () => {
     expect(turnDot({ ...base, lastReplyAt: 10, lastSeenAt: 5 })).toBe("unread");
   });

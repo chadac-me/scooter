@@ -149,7 +149,7 @@ export interface InterruptContextValue {
   /** Dismiss the sendError banner. */
   clearSendError: () => void;
   /** The server's auto-retry progress for a transiently failed run, or null when not retrying. */
-  runRetrying: { attempt: number; max: number } | null;
+  runRetrying: { attempt: number; max: number; waitingForCapacity?: string } | null;
   /** True while the live stream is rejected with 401/403, self-clearing once a reconnect succeeds. */
   streamAuthError: boolean;
   /** Messages queued behind the active run, from the integrity stream's QUEUE_UPDATED snapshots. */
@@ -364,7 +364,7 @@ function ConversationRuntime({
   const [contextTokens, setContextTokens] = useState<{ used: number; total: number } | null>(null);
   const [cancelState, setCancelState] = useState<"idle" | "stopping" | "failed">("idle");
   const [runError, setRunError] = useState<string | null>(null);
-  const [runRetrying, setRunRetrying] = useState<{ attempt: number; max: number } | null>(null);
+  const [runRetrying, setRunRetrying] = useState<{ attempt: number; max: number; waitingForCapacity?: string } | null>(null);
   const [streamAuthError, setStreamAuthError] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [queuedMessages, setQueuedMessages] = useState<

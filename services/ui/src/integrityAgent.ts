@@ -276,8 +276,8 @@ export class IntegrityAgent extends AbstractAgent {
   }
 
   /** The server's auto-retry progress from RUN_RETRYING events, cleared by the retry's RUN_STARTED or a terminal RUN_ERROR; null when not retrying. */
-  private retrying: { attempt: number; max: number } | null = null;
-  getRunRetrying(): { attempt: number; max: number } | null {
+  private retrying: { attempt: number; max: number; waitingForCapacity?: string } | null = null;
+  getRunRetrying(): { attempt: number; max: number; waitingForCapacity?: string } | null {
     return this.retrying;
   }
 
@@ -289,7 +289,7 @@ export class IntegrityAgent extends AbstractAgent {
 
   /** Update `lastRunError` and the retry state from one log event, ignoring `ext-` runs; returns true if either changed. */
   private trackRunError(e: BaseEvent): boolean {
-    const ev = e as unknown as { type?: string; runId?: string; message?: string; attempt?: number; max?: number };
+    const ev = e as unknown as { type?: string; runId?: string; message?: string; attempt?: number; max?: number; code?: string; reason?: string };
     const isExt = typeof ev.runId === "string" && ev.runId.startsWith("ext-");
     if (isExt) return false;
     let next = this.lastRunError;
@@ -299,13 +299,22 @@ export class IntegrityAgent extends AbstractAgent {
       this.retrying = null; // a run started, so stop showing "retrying"
     } else if (ev.type === "RUN_RETRYING") {
       // Show "retrying (n/N)" without clearing lastRunError, so the final RUN_ERROR stands if every retry fails.
-      this.retrying = { attempt: ev.attempt ?? 1, max: ev.max ?? 1 };
+      this.retrying = {
+        attempt: ev.attempt ?? 1,
+        max: ev.max ?? 1,
+        // Waiting for a node with room, not retrying a failure.
+        ...(ev.code === "sandbox_capacity" ? { waitingForCapacity: ev.reason ?? "no node has room" } : {}),
+      };
+    } else if (ev.type === "CAPACITY_WAIT_ENDED") {
+      if (this.retrying?.waitingForCapacity) this.retrying = null; // the pod got its node
     } else if (ev.type === "RUN_ERROR") {
       next = ev.message ?? "The run failed.";
       this.retrying = null; // a terminal error ends the retrying state
     }
     const retryChanged =
-      (beforeRetry?.attempt !== this.retrying?.attempt) || (beforeRetry?.max !== this.retrying?.max);
+      beforeRetry?.attempt !== this.retrying?.attempt ||
+      beforeRetry?.max !== this.retrying?.max ||
+      beforeRetry?.waitingForCapacity !== this.retrying?.waitingForCapacity;
     if (next === this.lastRunError && !retryChanged) return false;
     this.lastRunError = next;
     return true;

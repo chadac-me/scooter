@@ -161,7 +161,9 @@ function RunStatus() {
       >
         <RotateCw aria-hidden className="size-4 shrink-0 animate-spin" />
         <span data-testid="run-retrying-message">
-          The agent stopped unexpectedly — retrying ({runRetrying.attempt}/{runRetrying.max})…
+          {runRetrying.waitingForCapacity
+            ? `Waiting for cluster capacity to start the sandbox (${runRetrying.waitingForCapacity})…`
+            : `The agent stopped unexpectedly — retrying (${runRetrying.attempt}/${runRetrying.max})…`}
         </span>
       </div>
     );

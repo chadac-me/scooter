@@ -107,6 +107,15 @@ describe("RunStatusBar Stop feedback", () => {
     expect(html).toContain("retrying (2/5)");
   });
 
+  it("a run held for cluster capacity says it is waiting, not retrying", () => {
+    const why = "pod Pending (Unschedulable); FailedScheduling: 0/3 nodes are available: 3 Insufficient cpu.";
+    const html = render({ isRunning: true, runRetrying: { attempt: 0, max: 5, waitingForCapacity: why } });
+    expect(html).toContain('data-testid="run-retrying-bar"');
+    expect(html).toContain("Waiting for cluster capacity");
+    expect(html).toContain("Insufficient cpu");
+    expect(html).not.toContain("stopped unexpectedly");
+  });
+
   it("the retrying banner SUPERSEDES the death error banner (don't show both / a dead-end error mid-retry)", () => {
     const html = render({ isRunning: false, runRetrying: { attempt: 1, max: 5 }, runError: "the agent process exited" });
     expect(html).toContain('data-testid="run-retrying-bar"');

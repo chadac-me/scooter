@@ -2328,7 +2328,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         // A running or queued run is not idle, however long ago lastActivityAt was bumped at the
         // prompt boundary.
         const qs = entry.bridge?.queueState();
-        if (qs && (qs.running || qs.queued > 0)) continue;
+        // A run held for cluster capacity is idle: suspending persists its message and frees the slot.
+        if (qs && !qs.waitingForCapacity && (qs.running || qs.queued > 0)) continue;
         // A running background job is not idle either; the probe fails open so an error cannot pin
         // the pod up forever.
         // The cache trails the row by a notification; confirm against the row before the probe.
@@ -2345,7 +2346,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           if (jobRunning) continue;
         }
         // Activity during the awaits above means it is not idle.
-        if (entry.status !== "running" || entry.lastActivityAt !== seenActivity || busy(entry)) continue;
+        if (
+          entry.status !== "running" ||
+          entry.lastActivityAt !== seenActivity ||
+          (busy(entry) && !entry.bridge?.queueState().waitingForCapacity)
+        )
+          continue;
         try {
           await this.suspend(entry.id);
           suspended.push(entry.id);

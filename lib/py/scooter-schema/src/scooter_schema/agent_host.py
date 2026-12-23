@@ -158,6 +158,7 @@ class Conversations(Base):
     pending_queue: Mapped[Optional[dict]] = mapped_column(JSONB)
     run_started_at: Mapped[Optional[int]] = mapped_column(BigInteger)
     last_reply_at: Mapped[Optional[int]] = mapped_column(BigInteger)
+    capacity_wait: Mapped[Optional[str]] = mapped_column(Text)
     sealed_at: Mapped[Optional[int]] = mapped_column(BigInteger)
     sealed_reason: Mapped[Optional[str]] = mapped_column(Text)
     host_pod: Mapped[Optional[str]] = mapped_column(Text)

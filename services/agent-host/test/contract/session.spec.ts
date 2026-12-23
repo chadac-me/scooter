@@ -231,6 +231,38 @@ describe("SessionManager", () => {
     expect(provisioner.suspend).not.toHaveBeenCalled();
   });
 
+  it("sweepIdle suspends a run held for cluster capacity, keeping its message (#1653)", async () => {
+    const provisioner = fakeProvisioner();
+    const drainQueue = vi.fn().mockReturnValueOnce([{ text: "hello", priority: 0 }]).mockReturnValue([]);
+    let waitingForCapacity: string | undefined = "pod Pending (Unschedulable); FailedScheduling: 3 Insufficient cpu";
+    const held = () =>
+      ({
+        onEvent: () => () => {},
+        onPersist: () => () => {},
+        prompt: () => new Promise<void>(() => {}),
+        cancel: async () => {},
+        stop: async () => {},
+        start: async () => {},
+        queueState: () => ({ running: true, currentRunMs: 1, queued: 0, maxQueuedPriority: 0, waitingForCapacity }),
+        drainQueue,
+        answerPermission: () => {},
+      }) as unknown as import("../../src/bridge.js").SessionBridge;
+    const store = inMemoryStore();
+    const sessions = createSessionManager({ provisioner, store, bridgeFactory: held });
+    const conv = await sessions.start("thread-1");
+    const idleAt = sessions.get(conv.id)!.lastActivityAt + 61_000;
+
+    // Scheduled and working: busy, never swept.
+    const capacity = waitingForCapacity;
+    waitingForCapacity = undefined;
+    expect(await sessions.sweepIdle(60_000, idleAt)).not.toContain(conv.id);
+    // Still waiting for a node: idle, so the slot is freed and the message kept for revive.
+    waitingForCapacity = capacity;
+    expect(await sessions.sweepIdle(60_000, idleAt)).toContain(conv.id);
+    expect(sessions.get(conv.id)?.status).toBe("suspended");
+    expect(drainQueue).toHaveBeenCalled();
+  });
+
   it("sweepIdle suspends normally when the job check is absent or fails (fail-open)", async () => {
     // The job check is best-effort, so a missing or throwing hook must never pin a pod up.
     const provisioner = fakeProvisioner();

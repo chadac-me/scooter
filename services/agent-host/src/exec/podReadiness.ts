@@ -44,6 +44,11 @@ export function failedPodWait(ref: Pick<SandboxRef, "namespace" | "name">): stri
   return w?.failedAt === undefined ? undefined : (w.reason ?? "no Ready pod before the deadline");
 }
 
+/** True for a wait on a pod no node has room for ("pod Pending (Unschedulable); FailedScheduling …"). */
+export function isCapacityWait(reason: string | undefined): reason is string {
+  return !!reason && /\(Unschedulable\)/.test(reason);
+}
+
 export function setPodWaitStatus(ref: Pick<SandboxRef, "namespace" | "name">, status: PodWaitStatus | undefined): void {
   if (status) waits.set(key(ref), status);
   else waits.delete(key(ref));

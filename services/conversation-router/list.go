@@ -40,6 +40,8 @@ type listRow struct {
 	RunStartedAt *int64 `json:"runStartedAt,omitempty"`
 	// When the last run ended (ms epoch); the UI derives "unread" from it.
 	LastReplyAt *int64 `json:"lastReplyAt,omitempty"`
+	// Why the run in flight is held for cluster capacity; the board shows "waiting for capacity".
+	CapacityWait *string `json:"capacityWait,omitempty"`
 	// Set while the agent waits on the user's answer (ms epoch); the sidebar shows it as "!".
 	AwaitingInputAt *int64 `json:"awaitingInputAt,omitempty"`
 	// "shared" or "private"; the sidebar shows a lock for private.
@@ -113,6 +115,7 @@ func makeListRow(m ConversationRow, ls []Link, now int64) listRow {
 		Links:           ls,
 		RunStartedAt:    m.RunStartedAt,
 		LastReplyAt:     m.LastReplyAt,
+		CapacityWait:    m.CapacityWait,
 		AwaitingInputAt: m.AwaitingInputAt,
 	}
 }

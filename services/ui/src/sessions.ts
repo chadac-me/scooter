@@ -51,6 +51,8 @@ export interface Session {
   runStartedAt?: number;
   /** When the agent's last turn ended (ms epoch), server-sourced. */
   lastReplyAt?: number;
+  /** Why the turn in flight is held for cluster capacity (an Unschedulable pod), server-sourced. */
+  capacityWait?: string;
   /** Set while the agent waits on the user's answer to a question or approval (ms epoch), server-sourced. */
   awaitingInputAt?: number;
   /** The lastReplyAt this browser has shown the user; local only. A reply newer than it is unread. */
@@ -76,6 +78,7 @@ export type ServerConversation = {
   sealedBy?: string;
   runStartedAt?: number;
   lastReplyAt?: number;
+  capacityWait?: string;
   awaitingInputAt?: number;
 };
 
@@ -179,6 +182,7 @@ const sameSession = (a: Session, b: Session): boolean => {
     a.status !== b.status ||
     a.runStartedAt !== b.runStartedAt ||
     a.lastReplyAt !== b.lastReplyAt ||
+    a.capacityWait !== b.capacityWait ||
     a.awaitingInputAt !== b.awaitingInputAt ||
     a.lastSeenAt !== b.lastSeenAt ||
     a.parentId !== b.parentId ||
@@ -351,14 +355,15 @@ const markCurrentSeen = (s: State): State => {
 };
 
 /** The sidebar dot for a row, or undefined for none. */
-export type TurnDot = "question" | "active" | "unread" | "unread-idle" | "idle" | "failed";
+export type TurnDot = "question" | "capacity" | "active" | "unread" | "unread-idle" | "idle" | "failed";
 export const turnDot = (s: Session): TurnDot | undefined => {
   if (s.status === "failed") return "failed";
   // The agent is blocked on the user, which outranks every turn state.
   if (s.awaitingInputAt !== undefined) return "question";
   // A suspended or ended sandbox cannot be mid-turn, whatever a stale row says.
   const live = s.status === undefined || s.status === "running";
-  if (s.runStartedAt !== undefined && live) return "active";
+  // Only a live turn can be held; the run's end clears the column, so a stale one never shows.
+  if (s.runStartedAt !== undefined && live) return s.capacityWait !== undefined ? "capacity" : "active";
   if (s.lastReplyAt !== undefined && s.lastReplyAt > (s.lastSeenAt ?? 0)) return live ? "unread" : "unread-idle";
   if (s.status === "running") return "idle";
   return undefined;
@@ -553,6 +558,7 @@ export const sessionStore = {
         // Every server row is a whole row, so an absent runStartedAt means the turn ended.
         runStartedAt: c.runStartedAt,
         lastReplyAt: c.lastReplyAt ?? existing?.lastReplyAt,
+        capacityWait: c.capacityWait,
         awaitingInputAt: c.awaitingInputAt,
         // Only a snapshot baselines an unmarked row as read; a live upsert is a new reply.
         lastSeenAt: existing?.lastSeenAt ?? (fullList ? c.lastReplyAt ?? existing?.lastReplyAt : 0),
