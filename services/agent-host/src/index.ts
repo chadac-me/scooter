@@ -64,7 +64,6 @@ import { ALLOWED_IMAGE_MIME, capFor, createPvcAssetStore, withStaging } from "./
 import { createHybridAssetStore } from "./session/hybridAssetStore.js";
 import {
   createSessionBridge,
-  PRIORITY_INTERRUPT,
   writeSandboxFile,
   type AguiEvent,
   type ApproverIdentity,
@@ -99,6 +98,7 @@ import { ensureGooseConfig } from "./agent/gooseConfig.js";
 import { catalogFromEnv, availableIds, contextLimitOf, modelAllowedFor, defaultFor, type ModelCatalog } from "./agent/models.js";
 import { createJobManager, noticeTail, type JobManager, type JobStatus, type JobRegistry } from "./session/jobManager.js";
 import { createPgJobStore } from "./session/jobStore.js";
+import { notificationTurn } from "./notify/deliver.js";
 import { createNotificationBus } from "./notify/bus.js";
 import { createMemoryNotificationStore } from "./notify/memoryStore.js";
 import { createPgNotificationStore } from "./notify/pgStore.js";
@@ -1812,12 +1812,7 @@ export async function main(
   const notifyStore = agentHostDb ? createPgNotificationStore({ db: agentHostDb }) : createMemoryNotificationStore();
   const bus = createNotificationBus({
     store: notifyStore,
-    // Not awaited: prompt() resolves only when the run ends.
-    deliverTurn: async (id, text, source) => {
-      void sessions
-        .prompt(id as SessionId, text, undefined, PRIORITY_INTERRUPT, "thinking", undefined, undefined, source)
-        .catch((e) => hostLog.errorWith("notification delivery failed", e, { conversation_id: id }));
-    },
+    deliverTurn: notificationTurn(sessions, (e, id) => hostLog.errorWith("notification delivery failed", e, { conversation_id: id })),
     ownedConversations: () =>
       sessions
         .list()
@@ -2558,8 +2553,8 @@ export async function main(
   }
 
   // Background-job completion watcher: poll running conversations for jobs that finished
-  // since the last tick and inject a "job finished" turn with the "thinking" interrupt,
-  // which never kills an in-flight tool call.
+  // since the last tick and publish a "job finished" notification, which becomes a turn
+  // once the running one ends.
   const jobWatchEnabled = jobManager && process.env.BACKGROUND_JOB_WATCH !== "0";
   let jobWatchTimer: ReturnType<typeof setInterval> | undefined;
   if (jobWatchEnabled) {
@@ -2606,8 +2601,8 @@ export async function main(
     jobWatchTimer.unref?.();
   }
 
-  // Subagent completion: inject the child's last assistant message into the parent as a
-  // priority interrupt, then end the subagent, notifying once across the event-driven
+  // Subagent completion: publish the child's last assistant message to the parent as a
+  // notification, then end the subagent, notifying once across the event-driven
   // trigger and the poll backstop (SUBAGENT_WATCH=0 disables both).
   let subagentWatchTimer: ReturnType<typeof setInterval> | undefined;
   if (process.env.SUBAGENT_WATCH !== "0") {
