@@ -1,13 +1,11 @@
-/** Built-in themes: agent-host's ids and tokens match; Warm Paper Dark is AA. */
+/** Built-in themes: agent-host's ids and tokens match; Warm Paper Dark and GitHub are AA. */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import builtinThemeIds from "../../agent-host/src/theme/builtin-themes.json";
 import builtinTokens from "../../agent-host/src/theme/builtin-tokens.json";
-import { BUILTIN_THEMES, WARM_PAPER_DARK } from "./theme.js";
-
-const tokens = WARM_PAPER_DARK.variants[0].tokens;
+import { BUILTIN_THEMES, GITHUB, WARM_PAPER_DARK, type ThemeVariant } from "./theme.js";
 
 function luminance(hex: string): number {
   const [r, g, b] = [1, 3, 5].map((i) => {
@@ -17,7 +15,7 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-function contrast(a: string, b: string): number {
+function contrast(tokens: Record<string, string>, a: string, b: string): number {
   const [x, y] = [luminance(tokens[a]), luminance(tokens[b])];
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
@@ -46,38 +44,50 @@ const TEXT = [
   "chart-5",
 ];
 
+const css = readFileSync(fileURLToPath(new URL("./globals.css", import.meta.url)), "utf8");
+const block = (re: RegExp) =>
+  Object.fromEntries([...(css.match(re)?.[1] ?? "").matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]).filter(([k]) => k !== "radius"));
+const light = block(/^:root,\n\.light \{([^}]*)\}/m);
+const dark = { ...light, ...block(/^\.dark \{([^}]*)\}/m) };
+
 it("ships exactly the themes agent-host and modules/platform.nix reserve", () => {
   expect(BUILTIN_THEMES.map((t) => t.id)).toEqual(builtinThemeIds);
 });
 
 describe("agent-host's builtin-tokens.json (what web services get)", () => {
-  const css = readFileSync(fileURLToPath(new URL("./globals.css", import.meta.url)), "utf8");
-  const block = (re: RegExp) =>
-    Object.fromEntries([...(css.match(re)?.[1] ?? "").matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]).filter(([k]) => k !== "radius"));
-  const light = block(/^:root,\n\.light \{([^}]*)\}/m);
-  const dark = { ...light, ...block(/^\.dark \{([^}]*)\}/m) };
-
   it("matches globals.css", () => {
     expect(Object.keys(light).length).toBeGreaterThan(40);
     expect(builtinTokens.scooter).toEqual({ light, dark });
   });
 
   it("matches Warm Paper Dark", () => {
-    expect(builtinTokens["warm-paper-dark"]).toEqual({ dark: { ...dark, ...tokens } });
+    expect(builtinTokens["warm-paper-dark"]).toEqual({ dark: { ...dark, ...WARM_PAPER_DARK.variants[0].tokens } });
+  });
+
+  it("matches GitHub", () => {
+    const [l, d] = GITHUB.variants;
+    expect(builtinTokens.github).toEqual({ light: { ...light, ...l.tokens }, dark: { ...dark, ...d.tokens } });
   });
 });
 
-describe("Warm Paper Dark", () => {
-  it("sets every token globals.css's .dark sets, so no Solarized value shows through", () => {
-    const css = readFileSync(fileURLToPath(new URL("./globals.css", import.meta.url)), "utf8");
-    const dark = css.match(/^\.dark \{([^}]*)\}/m)?.[1] ?? "";
-    const names = [...dark.matchAll(/--([a-z0-9-]+):/g)].map((m) => m[1]);
-    expect(names.length).toBeGreaterThan(30);
-    expect(Object.keys(tokens).sort()).toEqual(names.sort());
-  });
+/** Every token globals.css sets for `appearance`, so none of its values shows through. */
+function setsEveryToken(variant: ThemeVariant) {
+  const names = Object.keys(variant.appearance === "dark" ? dark : light).sort();
+  expect(names.length).toBeGreaterThan(30);
+  expect(Object.keys(variant.tokens).sort()).toEqual(names);
+}
+
+describe.each([
+  ["Warm Paper Dark", WARM_PAPER_DARK.variants[0]],
+  ["GitHub light", GITHUB.variants[0]],
+  ["GitHub dark", GITHUB.variants[1]],
+])("%s", (_name, variant) => {
+  const tokens = variant.tokens;
+
+  it("sets every token globals.css sets", () => setsEveryToken(variant));
 
   it.each(TEXT.flatMap((fg) => SURFACES.map((bg) => [fg, bg])))("%s on %s clears 4.5:1", (fg, bg) => {
-    expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(tokens, fg, bg)).toBeGreaterThanOrEqual(4.5);
   });
 
   it.each([
@@ -85,10 +95,10 @@ describe("Warm Paper Dark", () => {
     ["brand-foreground", "brand"],
     ["sidebar-primary-foreground", "sidebar-primary"],
   ])("%s on %s clears 4.5:1", (fg, bg) => {
-    expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(tokens, fg, bg)).toBeGreaterThanOrEqual(4.5);
   });
 
   it.each(["background", "chat", "card", "popover"])("control outlines (input) on %s clear 3:1", (bg) => {
-    expect(contrast("input", bg)).toBeGreaterThanOrEqual(3);
+    expect(contrast(tokens, "input", bg)).toBeGreaterThanOrEqual(3);
   });
 });

@@ -35,7 +35,7 @@ test.describe("settings — appearance", () => {
   test("lists the built-in theme and the deployment's", async ({ browser }) => {
     const page = await pageAs(browser, uniqueUser());
     await openAppearance(page);
-    for (const id of ["scooter", "warm-paper-dark", "ocean", "midnight"]) {
+    for (const id of ["scooter", "warm-paper-dark", "github", "ocean", "midnight"]) {
       await expect(page.locator(`[data-testid="theme-option-${id}"]`), id).toBeVisible();
     }
     await expect(page.locator('[data-testid="theme-option-scooter"]')).toHaveAttribute("aria-checked", "true");

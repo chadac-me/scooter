@@ -804,8 +804,8 @@ in
         }
       '';
       description = ''
-        UI color themes offered in Settings → Appearance next to the built-in `scooter`
-        and `warm-paper-dark` themes, keyed by id (a lowercase slug). Each is a JSON file (a path, read at eval
+        UI color themes offered in Settings → Appearance next to the built-in `scooter`,
+        `warm-paper-dark` and `github` themes, keyed by id (a lowercase slug). Each is a JSON file (a path, read at eval
         time) or an attrset of the same shape: `name`, and `variants`, one per appearance
         (one for a single theme, or one `light` and one `dark`), each with `appearance`
         and `tokens`, a map from CSS token names without the `--` (`background`,
@@ -823,7 +823,7 @@ in
       example = "acme";
       description = ''
         The theme users see until they pick one in Settings → Appearance: a built-in
-        (`scooter`, or `warm-paper-dark`, a dark-only Warm Paper) or a key of `ui.themes`,
+        (`scooter`, `warm-paper-dark`, a dark-only Warm Paper, or `github`, Primer light + dark) or a key of `ui.themes`,
         for branding. Users who haven't picked follow
         it when it changes; a user who picks a theme, this one included, keeps it.
 

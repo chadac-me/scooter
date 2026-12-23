@@ -39,6 +39,7 @@ describe("parseTheme", () => {
   it.each([
     ["the built-in id", "scooter", pair],
     ["the Warm Paper Dark id", "warm-paper-dark", pair],
+    ["the GitHub id", "github", pair],
     ["a bad id", "Bad_Id", pair],
     ["no name", "t", { variants: pair.variants }],
     ["no variants", "t", { name: "T", variants: [] }],

@@ -101,9 +101,9 @@ describe("theme store", () => {
 
   it("lists Warm Paper Dark after the built-in, and a deployment theme can't shadow it", async () => {
     const { themeStore } = await load();
-    expect(themeStore.get().themes.map((t) => t.id)).toEqual(["scooter", "warm-paper-dark"]);
+    expect(themeStore.get().themes.map((t) => t.id)).toEqual(["scooter", "warm-paper-dark", "github"]);
     themeStore.setThemes([NORD, { ...NIGHT, id: "warm-paper-dark" }]);
-    expect(themeStore.get().themes.map((t) => t.id)).toEqual(["scooter", "warm-paper-dark", "nord"]);
+    expect(themeStore.get().themes.map((t) => t.id)).toEqual(["scooter", "warm-paper-dark", "github", "nord"]);
     expect(themeStore.get().themes[1].name).toBe("Warm Paper Dark");
   });
 
