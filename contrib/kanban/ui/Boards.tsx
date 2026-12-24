@@ -7,6 +7,7 @@
 // with POST /kanban/user/boards/<id>/cards and again when kanban pushes a change to them. Moving a card files the
 // conversation in the stage, then tells it as the user.
 import { type ComponentProps, type CSSProperties, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { DropdownMenu } from "radix-ui";
 import {
   ArrowLeft,
@@ -68,22 +69,91 @@ const CARD_TABS: Array<[CardTab, string]> = [
   ["approvals", "Approvals"],
 ];
 
-/** A card; a long press drags it to a stage on touch, as the HTML5 drag does for the mouse. */
+/** A card; a long press lifts it over the stage overlay on touch, as the HTML5 drag does for the mouse. */
 function CardItem({
   cardId,
   touchEnabled,
   onTouchDrop,
+  onTouchLift,
   ...props
-}: ComponentProps<"li"> & { cardId: string; touchEnabled: boolean; onTouchDrop: (column: string) => void }) {
+}: ComponentProps<"li"> & {
+  cardId: string;
+  touchEnabled: boolean;
+  onTouchDrop: (column: string) => void;
+  onTouchLift: (lifted: boolean) => void;
+}) {
   const touch = useTouchDrag({
     payload: () => cardId,
     enabled: touchEnabled,
+    onLiftChange: onTouchLift,
     onDrop: (_, target) => {
       const column = target.dataset.column;
       if (column) onTouchDrop(column);
     },
   });
   return <li {...props} {...touch} />;
+}
+
+/**
+ * While a card is lifted by touch: every stage as a box, top to bottom, to drop it on. The list
+ * scrolls (and auto-scrolls at its edges) when the stages don't fit; anywhere else cancels.
+ */
+export function StageDropOverlay({
+  title,
+  stages,
+}: {
+  title: string;
+  stages: Array<{ id: string; label: string; count: number; here: boolean; gates: string[] }>;
+}) {
+  // On the body: the board's own stacking context would leave the tab bar painted over it.
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[70] flex flex-col gap-3 bg-black/45 p-3.5 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(0.875rem,env(safe-area-inset-bottom))]"
+      data-testid="kanban-stage-overlay"
+    >
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-background shadow-2xl">
+        <p className="truncate px-4 pt-3 pb-1.5 text-xs tracking-wide text-muted-foreground uppercase">Move “{title}” to…</p>
+        <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-3 pb-3">
+          {stages.map((s) => (
+            <li
+              key={s.id}
+              data-testid="kanban-stage-drop"
+              data-column={s.id}
+              data-drop-target={s.here ? undefined : "stage"}
+              className={cn(
+                "group flex min-h-16 shrink-0 items-center justify-between gap-3 rounded-xl border-2 border-dashed bg-card px-4 py-2.5 font-semibold transition-transform",
+                s.here && "border-solid opacity-55",
+                "data-[drop-hover=true]:scale-[1.02] data-[drop-hover=true]:border-solid data-[drop-hover=true]:border-primary data-[drop-hover=true]:bg-accent",
+              )}
+            >
+              <span className="truncate">{s.label}</span>
+              <span className="shrink-0 text-end text-xs font-normal text-muted-foreground">
+                {s.here ? (
+                  "here now"
+                ) : (
+                  <>
+                    <span className="group-data-[drop-hover=true]:hidden">
+                      {s.count === 1 ? "1 card" : `${s.count} cards`}
+                      {s.gates.length > 0 && ` · gate: ${s.gates.join(", ")}`}
+                    </span>
+                    <span className="hidden group-data-[drop-hover=true]:inline">release to move</span>
+                  </>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div
+        data-testid="kanban-stage-cancel"
+        data-drop-target="cancel"
+        className="flex h-12 shrink-0 items-center justify-center rounded-xl border-2 border-dashed border-white/70 bg-neutral-900 font-semibold text-white data-[drop-hover=true]:border-transparent data-[drop-hover=true]:bg-red-600/85"
+      >
+        Drop here to cancel
+      </div>
+    </div>,
+    document.body,
+  );
 }
 
 /** The card panel's tabs: its chat, its card, and the chat page's Session and Approvals. */
@@ -910,6 +980,21 @@ function Board({
     if (next) openConversation(next.id);
   };
 
+  // The card a finger is dragging, and the last touch drop that can still be undone.
+  const [lifted, setLifted] = useState<string | null>(null);
+  const liftedConv = lifted ? conversations.find((c) => c.id === lifted) : undefined;
+  const touchMoved = useRef<string | null>(null);
+  const [moved, setMoved] = useState<{ id: string; from: string; to: string } | null>(null);
+  useEffect(() => {
+    if (!moved) return;
+    // Page the strip to the card's new stage.
+    document
+      .querySelector(`[data-testid="kanban-lane"][data-column="${CSS.escape(moved.to)}"]`)
+      ?.scrollIntoView({ inline: "start", block: "nearest", behavior: "smooth" });
+    const t = window.setTimeout(() => setMoved(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [moved]);
+
   const move = useCallback(
     async (id: string, column: string, before?: string) => {
       const conv = conversations.find((c) => c.id === id);
@@ -956,7 +1041,10 @@ function Board({
         return;
       }
       setError(null);
+      const touched = touchMoved.current === id;
+      if (touched) touchMoved.current = null;
       if (from !== column) {
+        if (touched) setMoved({ id, from, to: column });
         const label = (sid: string) => stages.find((s) => s.id === sid)?.label ?? sid;
         void send(id, `I moved this card from **${label(from)}** to **${label(column)}** on the "${folder.name}" board.`);
       }
@@ -1115,6 +1203,40 @@ function Board({
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="kanban-board" data-folder-id={folder.id}>
+      {liftedConv && (
+        <StageDropOverlay
+          title={liftedConv.title || "this card"}
+          stages={stages
+            .filter((s) => !isNew(s.id))
+            .map((s) => ({
+              id: s.id,
+              label: s.label,
+              count: (lanes[s.id] ?? []).length,
+              here: s.id === stageOf(liftedConv),
+              gates: gatesOnTheWay(savedStages, savedGates, stageOf(liftedConv), s.id).map((g) => g.name),
+            }))}
+        />
+      )}
+      {moved && (
+        <div
+          role="status"
+          data-testid="kanban-moved-toast"
+          className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-1/2 z-[70] flex -translate-x-1/2 items-center gap-3 rounded-lg bg-foreground px-3.5 py-2 text-sm whitespace-nowrap text-background shadow-lg"
+        >
+          Moved to {stages.find((s) => s.id === moved.to)?.label ?? moved.to}
+          <button
+            type="button"
+            data-testid="kanban-moved-undo"
+            className="font-semibold underline underline-offset-2"
+            onClick={() => {
+              setMoved(null);
+              void move(moved.id, moved.from);
+            }}
+          >
+            Undo
+          </button>
+        </div>
+      )}
       <div className={cn("flex items-center gap-1 border-b px-2 py-1.5 md:gap-2 md:px-4 md:py-2", showing && "max-md:hidden")}>
         <Button size="sm" variant="ghost" data-testid="kanban-all-boards" aria-label="Boards" onClick={() => leave("")}>
           <ArrowLeft aria-hidden /> <span className="max-md:hidden">Boards</span>
@@ -1632,7 +1754,11 @@ function Board({
                       key={conv.id}
                       cardId={conv.id}
                       touchEnabled={tagging !== conv.id && !editing}
-                      onTouchDrop={(column) => requestMove(conv.id, column)}
+                      onTouchLift={(up) => setLifted(up ? conv.id : null)}
+                      onTouchDrop={(column) => {
+                        touchMoved.current = conv.id;
+                        requestMove(conv.id, column);
+                      }}
                       data-testid="kanban-card"
                       data-conversation-id={conv.id}
                       data-open={open || undefined}

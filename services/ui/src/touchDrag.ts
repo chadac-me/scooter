@@ -12,6 +12,8 @@ export interface TouchDragOptions<T> {
   onDrop: (payload: T, target: HTMLElement) => void;
   enabled?: boolean;
   longPressMs?: number /* default 350 */;
+  /** Called with true when the long press lifts the element and false when the drag ends. */
+  onLiftChange?: (lifted: boolean) => void;
 }
 
 /** How far the finger may wander during the long press before it counts as a scroll. */
@@ -162,6 +164,7 @@ export function useTouchDrag<T>(opts: TouchDragOptions<T>): {
       ghost.move(x, y);
       navigator.vibrate?.(10);
       setLifted(true);
+      optsRef.current.onLiftChange?.(true);
       setHover(dropTargetAt(x, y));
       frame = requestAnimationFrame(tick);
     };
@@ -221,6 +224,7 @@ export function useTouchDrag<T>(opts: TouchDragOptions<T>): {
       if (isLifted) {
         el.style.touchAction = prevTouchAction;
         setLifted(false);
+        optsRef.current.onLiftChange?.(false);
       }
       isLifted = false;
       if (cleanupRef.current === end) cleanupRef.current = null;
