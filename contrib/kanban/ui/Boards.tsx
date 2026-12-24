@@ -1115,7 +1115,7 @@ function Board({
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="kanban-board" data-folder-id={folder.id}>
-      <div className="flex items-center gap-1 border-b px-2 py-1.5 md:gap-2 md:px-4 md:py-2">
+      <div className={cn("flex items-center gap-1 border-b px-2 py-1.5 md:gap-2 md:px-4 md:py-2", showing && "max-md:hidden")}>
         <Button size="sm" variant="ghost" data-testid="kanban-all-boards" aria-label="Boards" onClick={() => leave("")}>
           <ArrowLeft aria-hidden /> <span className="max-md:hidden">Boards</span>
         </Button>
@@ -1809,6 +1809,20 @@ function Board({
           >
             <ResizeHandle width={chatWidth} resize={setChatWidth} />
             <ConversationRuntime>
+            {/* Below md the card is a page of its own, with the board behind it. */}
+            <div className="flex items-center border-b px-1 py-1 md:hidden">
+              <Button
+                size="sm"
+                variant="ghost"
+                data-testid="kanban-back-to-board"
+                aria-label={`Back to ${folder.name}`}
+                onClick={() => setPanel(false)}
+                className="min-h-10 min-w-0 gap-1 text-brand"
+              >
+                <ChevronLeft aria-hidden />
+                <span className="truncate">{folder.name}</span>
+              </Button>
+            </div>
             <div className="flex items-center gap-1 border-b px-2 text-sm">
               <CardTabs shown={shownTab} open={!!openConv} select={setTab} />
               <span className="ms-auto" />
@@ -1843,6 +1857,7 @@ function Board({
                 size="icon-sm"
                 variant="ghost"
                 data-testid="kanban-close-chat"
+                className="max-md:hidden"
                 aria-label="Close"
                 title="Close"
                 onClick={() => setPanel(false)}

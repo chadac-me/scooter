@@ -113,7 +113,7 @@ sessionStore.subscribe(() => {
   const url = new URL(globalThis.location.href);
   if (url.searchParams.get("thread") !== id) {
     url.searchParams.set("thread", id);
-    globalThis.history.replaceState(null, "", url);
+    globalThis.history.replaceState(globalThis.history.state, "", url);
   }
 });
 

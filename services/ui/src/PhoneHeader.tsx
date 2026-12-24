@@ -1,16 +1,16 @@
 /**
- * The header below `desk`, after GitHub's app: on a conversation, back to Chats, its title
- * (which opens its actions) and the Session sheet's button; elsewhere the wordmark and the
- * page's name. The tab bar covers every other way around.
+ * The header below `desk`, after GitHub's app. Every page but Home has Back and Home; a
+ * conversation adds its title (which opens its actions) and the Session sheet's button,
+ * other pages their name. Home shows the wordmark.
  */
 
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, House } from "lucide-react";
 
 import { AboutPopover } from "./AboutPopover.js";
 import { HeaderConversationTitle } from "./HeaderConversationTitle.js";
 import { useApprovalInterrupts } from "./InterruptPanel.js";
 import { mobileNav, useDrawer } from "./mobileNav.js";
-import { viewStore } from "./view.js";
+import { useRoute, viewStore } from "./view.js";
 import { Button } from "@/components/ui/button";
 
 /** The way into the right panel's sheet, counting pending approvals. */
@@ -40,28 +40,49 @@ function SessionButton({ open }: { open: boolean }) {
   );
 }
 
+/** Back to the previous page, or Home when the app has none (a deep link). */
+export function BackButton({ label = "Back", onClick }: { label?: string; onClick?: () => void }) {
+  return (
+    <Button
+      data-testid="mobile-nav-open"
+      variant="ghost"
+      size="icon-sm"
+      aria-label={label}
+      title={label}
+      onClick={onClick ?? (() => viewStore.back())}
+      className="-ml-2 size-10 shrink-0 text-muted-foreground"
+    >
+      <ChevronLeft />
+    </Button>
+  );
+}
+
+/** Straight to Home, from any page. */
+export function HomeButton() {
+  return (
+    <Button
+      data-testid="header-home"
+      variant="ghost"
+      size="icon-sm"
+      aria-label="Home"
+      title="Home"
+      onClick={() => viewStore.set("home")}
+      className="size-10 shrink-0 text-muted-foreground"
+    >
+      <House />
+    </Button>
+  );
+}
+
 /** `label` names a non-chat page; without one, it is the open conversation's header. */
 export function PhoneHeader({ label }: { label?: string }) {
   const chat = label === undefined;
+  const home = useRoute().view === "home";
   const drawer = useDrawer();
   return (
-    <header data-testid="app-header" className="flex h-11 shrink-0 items-center gap-2 border-b bg-header px-3 text-sm">
-      {chat ? (
-        <Button
-          data-testid="mobile-nav-open"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Back to chats"
-          title="Chats"
-          onClick={() => viewStore.set("chats")}
-          className="-ml-2 size-10 shrink-0 text-muted-foreground"
-        >
-          <ChevronLeft />
-        </Button>
-      ) : (
-        <AboutPopover wordmark />
-      )}
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+    <header data-testid="app-header" className="flex h-11 shrink-0 items-center gap-1 border-b bg-header px-3 text-sm">
+      {home ? <AboutPopover wordmark /> : <BackButton />}
+      <div className="flex min-w-0 flex-1 items-center gap-2 ps-1">
         {chat ? (
           <HeaderConversationTitle actions />
         ) : (
@@ -70,6 +91,7 @@ export function PhoneHeader({ label }: { label?: string }) {
           </h1>
         )}
       </div>
+      {!home && <HomeButton />}
       {chat && <SessionButton open={drawer === "panel"} />}
     </header>
   );

@@ -62,6 +62,7 @@ import { ContribTabBody } from "./contribTabs.js";
 import type { ContribSettingsTab } from "./contribTypes.js";
 import { AppearanceSection } from "./AppearanceSection.js";
 import { Button } from "@/components/ui/button";
+import { HomeButton } from "./PhoneHeader.js";
 import { ErrorState } from "@/components/ui/error-state";
 import { cn } from "@/lib/utils";
 
@@ -1606,7 +1607,7 @@ export function SettingsPage() {
             data-testid="settings-back"
             aria-label="Back to You"
             title="You"
-            onClick={() => viewStore.set("you")}
+            onClick={() => viewStore.back("you")}
             className="size-11"
           >
             <ArrowLeft className="size-5" aria-hidden />
@@ -1616,7 +1617,8 @@ export function SettingsPage() {
             <ArrowLeft className="size-4" aria-hidden /> Back
           </Button>
         )}
-        <h1 className="min-w-0 truncate text-lg font-semibold phone:text-base">{phone ? activeLabel : "Settings"}</h1>
+        <h1 className="min-w-0 flex-1 truncate text-lg font-semibold phone:text-base">{phone ? activeLabel : "Settings"}</h1>
+        {phone && <HomeButton />}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 sm:flex-row sm:gap-6">

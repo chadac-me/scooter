@@ -17,7 +17,7 @@ async function openFromChats(page: Page, id: string) {
   await page.goto("/");
   await phoneTab(page, "chats");
   await page.locator(`[data-testid="session-item"][data-conversation-id="${id}"]`).click();
-  await expect(page.getByTestId("tab-bar")).toHaveCount(0);
+  await expect(page.getByTestId("app-header").getByTestId("header-conversation-title")).toBeVisible();
 }
 
 test("a phone conversation: Chats → turn → session sheet → Approvals → backdrop → Chats", async ({ chat, page, baseURL, request }) => {
@@ -29,16 +29,16 @@ test("a phone conversation: Chats → turn → session sheet → Approvals → b
   await chat.waitForReply(/dummy agent/i);
   await assertNoHorizontalScroll(page, "after a turn");
 
-  // Back, title, Session: in order, none overlapping, all on screen, each a usable target.
+  // Back, title, Home, Session: in order, none overlapping, all on screen, each a usable target.
   const header = page.getByTestId("app-header");
   const back = header.getByTestId("mobile-nav-open");
   const title = header.getByTestId("header-conversation-title");
   const session = header.getByTestId("mobile-panel-open");
   await expect(session).toHaveText(/Session/);
-  const boxes = await Promise.all([back, title, header.getByTestId("session-menu"), session].map((l) => l.boundingBox()));
+  const boxes = await Promise.all([back, title, header.getByTestId("session-menu"), header.getByTestId("header-home"), session].map((l) => l.boundingBox()));
   for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.x, `header item ${i} overlaps the one before`).toBeGreaterThanOrEqual(boxes[i - 1]!.x + boxes[i - 1]!.width - 0.5);
   expect(boxes.at(-1)!.x + boxes.at(-1)!.width).toBeLessThanOrEqual(PHONE.width);
-  for (const b of [boxes[0]!, boxes[3]!]) expect(b.height).toBeGreaterThanOrEqual(36);
+  for (const b of [boxes[0]!, boxes[3]!, boxes[4]!]) expect(b.height).toBeGreaterThanOrEqual(36);
   await expect(header.getByTestId("about-trigger")).toHaveCount(0);
   await shot(page, "phone conversation");
 

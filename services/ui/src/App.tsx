@@ -32,6 +32,7 @@ import { PhoneHeader } from "./PhoneHeader.js";
 import { BottomTabBar } from "./BottomTabBar.js";
 import { HomePage } from "./HomePage.js";
 import { YouPage } from "./YouPage.js";
+import { useInComposer } from "./typingElsewhere.js";
 import { cn } from "@/lib/utils";
 import { Thread } from "@/components/assistant-ui/thread";
 import { Button } from "@/components/ui/button";
@@ -136,6 +137,8 @@ export function App() {
   // conversations keeps its state. Its <ChatPanel> brings its own.
   const Shell = route.viewId && contribView ? Fragment : RuntimeProvider;
   const drawer = useDrawer(); // for the header toggles' pressed state
+  // An on-screen keyboard needs the room the tab bar takes.
+  const typing = useInComposer() && globalThis.matchMedia?.("(pointer: coarse)").matches;
   return (
     <div className="relative flex h-dvh">
       {/* Outside the Shell, so changing view keeps it mounted; on a phone it is the Chats screen. */}
@@ -221,7 +224,7 @@ export function App() {
               <RightPanel />
             </div>
           )}
-          {phone && !chat && <BottomTabBar />}
+          {phone && !(chat && typing) && <BottomTabBar />}
         </div>
       </Shell>
     </div>

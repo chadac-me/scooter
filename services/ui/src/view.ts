@@ -197,12 +197,16 @@ const same = (a: Route, b: Route) =>
 /** Apply a state change and push it to the URL; `replace` rewrites the current entry instead. */
 function go(next: Route, replace = false) {
   if (same(next, state)) return;
+  // A chat opened from a view (a board's "Open in chat") marks its entry, so the phone's
+  // back button returns there rather than to Chats.
+  const fromView = !replace && next.view === "chat" && state.view === "contrib";
   state = next;
   const url = new URL(globalThis.location.href);
   url.pathname = pathFor(next.view, next.tab, next.viewId, next.viewPath);
   // Preserving ?thread= means Back to chat restores the same conversation.
-  if (replace) globalThis.history.replaceState(null, "", url);
-  else globalThis.history.pushState(null, "", url);
+  if (replace) globalThis.history.replaceState(globalThis.history.state, "", url);
+  // `inApp` marks an entry this app pushed, so Back has somewhere in the app to go.
+  else globalThis.history.pushState({ inApp: true, fromView }, "", url);
   emit();
 }
 
@@ -228,6 +232,14 @@ export const viewStore = {
   },
   get(): View {
     return state.view;
+  },
+  /** Back to the previous page in the app, else to `fallback` (a deep link has none).
+   *  The open chat goes back only to the view it was opened from, else to Chats. */
+  back(fallback: View = "home") {
+    const entry = globalThis.history.state as { inApp?: boolean; fromView?: boolean } | null;
+    const chat = state.view === "chat";
+    if (chat ? entry?.fromView : entry?.inApp) globalThis.history.back();
+    else this.set(chat ? "chats" : fallback);
   },
   getTab(): SettingsTab {
     return state.tab;
