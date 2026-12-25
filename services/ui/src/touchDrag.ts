@@ -145,6 +145,13 @@ export function useTouchDrag<T>(opts: TouchDragOptions<T>): {
     let hover: HTMLElement | null = null;
     let frame = 0;
     const prevTouchAction = el.style.touchAction;
+    // A held draggable starts the browser's own touch drag (Chrome, iOS), which cancels this pointer.
+    const prevDraggable = el.draggable;
+    el.draggable = false;
+    const prevCallout = el.style.getPropertyValue("-webkit-touch-callout");
+    el.style.setProperty("-webkit-touch-callout", "none");
+    // Set once the browser cancels a lifted pointer; touch events then carry the drag.
+    let pointerGone = false;
 
     const setHover = (t: HTMLElement | null) => {
       if (t === hover) return;
@@ -170,22 +177,28 @@ export function useTouchDrag<T>(opts: TouchDragOptions<T>): {
     };
     const timer = window.setTimeout(lift, longPressMs);
 
-    const onMove = (ev: PointerEvent) => {
-      if (ev.pointerId !== pointerId) return;
-      x = ev.clientX;
-      y = ev.clientY;
+    const moveTo = (nx: number, ny: number) => {
+      x = nx;
+      y = ny;
       if (!isLifted) {
         if (Math.hypot(x - startX, y - startY) > MOVE_TOLERANCE_PX) end();
         return;
       }
-      ev.preventDefault();
       ghost?.move(x, y);
       setHover(dropTargetAt(x, y));
     };
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      if (isLifted) ev.preventDefault();
+      moveTo(ev.clientX, ev.clientY);
+    };
     const onUp = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
+      drop(ev.clientX, ev.clientY);
+    };
+    const drop = (ux: number, uy: number) => {
       if (!isLifted) return end();
-      const target = dropTargetAt(ev.clientX, ev.clientY);
+      const target = dropTargetAt(ux, uy);
       // The lift already claimed this gesture; a click landing after it would open the card.
       const swallow = (c: Event) => {
         c.stopPropagation();
@@ -197,7 +210,10 @@ export function useTouchDrag<T>(opts: TouchDragOptions<T>): {
       if (target) optsRef.current.onDrop(optsRef.current.payload(), target);
     };
     const onCancel = (ev: PointerEvent) => {
-      if (ev.pointerId === pointerId) end();
+      if (ev.pointerId !== pointerId) return;
+      // Once lifted, the card stays in hand until the finger lifts, whatever the browser decided.
+      if (isLifted) pointerGone = true;
+      else end();
     };
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === "Escape") end();
@@ -205,6 +221,14 @@ export function useTouchDrag<T>(opts: TouchDragOptions<T>): {
     // touch-action set mid-gesture does not stop a pan the browser already allows; preventing touchmove does.
     const onTouchMove = (ev: TouchEvent) => {
       if (isLifted && ev.cancelable) ev.preventDefault();
+      const t = ev.touches[0];
+      if (pointerGone && t) moveTo(t.clientX, t.clientY);
+    };
+    const onTouchEnd = (ev: TouchEvent) => {
+      if (!pointerGone || ev.touches.length > 0) return;
+      const t = ev.changedTouches[0];
+      if (ev.type === "touchcancel" || !t) end();
+      else drop(t.clientX, t.clientY);
     };
     const onBlock = (ev: Event) => ev.preventDefault();
 
@@ -216,11 +240,15 @@ export function useTouchDrag<T>(opts: TouchDragOptions<T>): {
       window.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("touchcancel", onTouchEnd);
       window.removeEventListener("contextmenu", onBlock, true);
       window.removeEventListener("dragstart", onBlock, true);
       setHover(null);
       ghost?.node.remove();
       ghost = null;
+      el.draggable = prevDraggable;
+      el.style.setProperty("-webkit-touch-callout", prevCallout);
       if (isLifted) {
         el.style.touchAction = prevTouchAction;
         setLifted(false);
@@ -235,6 +263,8 @@ export function useTouchDrag<T>(opts: TouchDragOptions<T>): {
     window.addEventListener("pointercancel", onCancel);
     window.addEventListener("keydown", onKey);
     window.addEventListener("touchmove", onTouchMove, { passive: false });
+    window.addEventListener("touchend", onTouchEnd);
+    window.addEventListener("touchcancel", onTouchEnd);
     // A long press would otherwise open the context menu or start a native drag.
     window.addEventListener("contextmenu", onBlock, true);
     window.addEventListener("dragstart", onBlock, true);

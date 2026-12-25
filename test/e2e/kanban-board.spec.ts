@@ -904,6 +904,46 @@ fastOnly("the kanban broker routes are stubbed in the browser")("kanban /boards 
     await expect.poll(() => kanban.puts.map((p) => [p.id, p.body.column])).toEqual([[id, last.id]]);
   });
 
+  test("on a phone a held card stays in hand after a long wait, even if the browser cancels the pointer", async ({ chat, page, request, baseURL }) => {
+    const base = baseURL ?? "http://localhost:5173";
+    const kanban = await serveKanban(page, request, base);
+    const board = await kanban.board(`e2e-board-hold-${Date.now()}`);
+    const [design, , review] = board.stages;
+    await chat.open();
+    await chat.send("hold me");
+    await chat.waitForReply(/dummy agent/i);
+    await expect.poll(() => threadId(page)).not.toBeNull();
+    const id = threadId(page)!;
+    await request.put(`${base}/conversations/${id}/folder`, { data: { folderId: design.id } });
+
+    await page.setViewportSize(PHONE);
+    await page.goto(`/boards/${board.folder}`);
+    const card = page.locator(`[data-testid="kanban-card"][data-conversation-id="${id}"]`);
+    await expect(lane(page, design.id).locator(card)).toHaveCount(1, { timeout: 20_000 });
+    await page.evaluate(() => window.addEventListener("pointerdown", (e) => ((window as any).__pid = e.pointerId), true));
+
+    const touch = await touchInput(page);
+    const box = (await card.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await touch("touchStart", x, y);
+    await expect(page.getByTestId("kanban-stage-overlay")).toBeVisible();
+    // A held draggable would start the browser's own touch drag, which cancels the pointer.
+    await expect(card).toHaveJSProperty("draggable", false);
+    await page.waitForTimeout(1200);
+    await page.evaluate(() => window.dispatchEvent(new PointerEvent("pointercancel", { pointerId: (window as any).__pid })));
+    await expect(page.getByTestId("touch-drag-ghost")).toBeVisible();
+
+    const target = page.getByTestId("kanban-stage-overlay").getByTestId("kanban-stage-drop").nth(2);
+    const t = (await target.boundingBox())!;
+    for (let ty = y; ty < t.y + t.height / 2; ty += 20) await touch("touchMove", x, ty);
+    await touch("touchMove", x, t.y + t.height / 2);
+    await expect(target).toHaveAttribute("data-drop-hover", "true");
+    await touch("touchEnd", x, t.y + t.height / 2);
+    await expect(page.getByTestId("kanban-stage-overlay")).toHaveCount(0);
+    await expect(lane(page, review.id).locator(card)).toHaveCount(1);
+    await expect(card).toHaveJSProperty("draggable", true);
+  });
+
   test("on a phone a touch that moves before the long press scrolls instead of lifting the card", async ({ chat, page, request, baseURL }) => {
     const base = baseURL ?? "http://localhost:5173";
     const kanban = await serveKanban(page, request, base);

@@ -28,6 +28,7 @@ import { useConversationInterrupts, parseSystemMessage } from "@/src/RuntimeProv
 import { InlineRunStatus, ContextFillBar } from "@/src/RunStatusBar";
 import { QueuedMessages } from "@/src/QueuedMessages";
 import { ContribThreadHeaders } from "@/src/contribPanels";
+import { useIsPhone } from "@/src/mobileNav";
 import { OpenQuestionChip, ThreadInterrupts } from "@/src/InterruptPanel";
 import { attachStickToBottom } from "@/src/stickToBottom";
 import { useRenaming } from "@/src/sessions";
@@ -378,7 +379,9 @@ const Composer: FC = () => {
   // Refocusing moves the caret to the end, dropping a selection.
   const inComposer = useInComposer();
   const focused = useDocumentFocused();
-  const hold = renaming || typingElsewhere || inComposer || !focused;
+  // On a phone focusing pops up the keyboard over the chat, so only a tap focuses it.
+  const phone = useIsPhone();
+  const hold = phone || renaming || typingElsewhere || inComposer || !focused;
   // Framed, skip mount focus until the user focuses the composer.
   const [autoFocus, setAutoFocus] = useState(() => !embedded || document.hasFocus());
   const draft = useComposerDraft();
@@ -397,10 +400,11 @@ const Composer: FC = () => {
             onChange={draft.onChange}
             className="aui-composer-input placeholder:text-muted-foreground max-h-32 min-h-10 w-full resize-none bg-transparent px-2.5 py-1 text-base outline-none"
             rows={1}
-            autoFocus={autoFocus}
+            autoFocus={autoFocus && !phone}
             onFocus={() => setAutoFocus(true)}
             unstable_focusOnRunStart={!hold}
             unstable_focusOnScrollToBottom={!hold}
+            unstable_focusOnThreadSwitched={!phone}
             aria-label="Message input"
           />
           <ComposerAction onSend={draft.flush} />

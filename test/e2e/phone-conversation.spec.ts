@@ -148,3 +148,24 @@ test("on a phone, an approval is counted on Session and answered from the sheet 
   await page.getByTestId("right-panel-backdrop").click({ position: { x: 10, y: 10 } });
   await chat.waitForReply(/you picked: green/i);
 });
+
+test("on a phone, opening a conversation leaves the keyboard down until the composer is tapped", async ({ chat, page, baseURL, request }) => {
+  const base = (baseURL ?? "").replace(/\/$/, "");
+  const id = await seedConversation(request, base, null, "No keyboard");
+  const other = await seedConversation(request, base, null, "No keyboard either");
+  await openFromChats(page, id);
+  await expect(chat.input()).toBeVisible({ timeout: 20_000 });
+  // Give a late mount or scroll-to-bottom focus time to land.
+  await page.waitForTimeout(500);
+  await expect(chat.input()).not.toBeFocused();
+
+  // Switching to another conversation doesn't focus it either.
+  await page.getByTestId("app-header").getByTestId("mobile-nav-open").click();
+  await page.locator(`[data-testid="session-item"][data-conversation-id="${other}"]`).click();
+  await expect(chat.input()).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(chat.input()).not.toBeFocused();
+
+  await chat.input().click();
+  await expect(chat.input()).toBeFocused();
+});
