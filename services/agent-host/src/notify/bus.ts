@@ -3,7 +3,7 @@
 import { logger, formatError } from "../log.js";
 import { selectorMatches } from "./match.js";
 import { batchSource, renderBatch } from "./render.js";
-import type { AuthorRef, BusEvent, Notification, NotificationSelector, NotificationStore } from "./types.js";
+import type { AuthorRef, BusEvent, Notification, NotificationSelector, NotificationStore, QueuedEvent } from "./types.js";
 
 const log = logger("notify");
 
@@ -18,6 +18,8 @@ export interface BusDeps {
   ownedConversations(): string[];
   /** Taint the conversation with quoted text's authors; throws on failure. */
   recordAuthors?(conversationId: string, authors: AuthorRef[]): Promise<void>;
+  /** Close the cards these notifications report answered elsewhere. */
+  settleCards?(conversationId: string, notes: Notification[]): Promise<void>;
   now?: () => number;
 }
 
@@ -34,7 +36,7 @@ interface Waiter {
 
 export interface NotificationBus {
   readonly store: NotificationStore;
-  /** Record quoted authors before the agent sees these notifications. */
+  /** Record quoted authors and close answered cards before delivery. */
   admit(conversationId: string, notes: Notification[]): Promise<void>;
   /** Append and match an event; false when deduped. */
   publish(event: BusEvent): Promise<boolean>;
@@ -46,6 +48,8 @@ export interface NotificationBus {
   messageArrived(conversationId: string): void;
   /** Pump every `intervalMs` and reap hourly; returns a stop function. */
   start(intervalMs: number): () => void;
+  /** Applies owned conversations' conversation.* events; a throw retries. */
+  onConversationEvent(apply: (event: QueuedEvent) => Promise<void>): void;
 }
 
 export function createNotificationBus(deps: BusDeps): NotificationBus {
@@ -56,10 +60,12 @@ export function createNotificationBus(deps: BusDeps): NotificationBus {
   const delivering = new Set<string>();
   let pumping: Promise<void> | undefined;
   let again = false;
+  let applyEvent: ((event: QueuedEvent) => Promise<void>) | undefined;
 
   const admit = async (conversationId: string, notes: Notification[]): Promise<void> => {
     const authors = notes.flatMap((n) => n.authoredBy ?? []);
     if (authors.length && deps.recordAuthors) await deps.recordAuthors(conversationId, authors);
+    await deps.settleCards?.(conversationId, notes);
   };
 
   /** False, and the text is dropped, when authors aren't recorded. */
@@ -123,9 +129,32 @@ export function createNotificationBus(deps: BusDeps): NotificationBus {
     }
   };
 
+  /** In order; a failure requeues that conversation's remaining events. */
+  const applyConversationEvents = async (owned: string[]): Promise<void> => {
+    if (!applyEvent) return;
+    const failed = new Set<string>();
+    const release: number[] = [];
+    for (const ev of await store.claimConversationEvents(owned, now())) {
+      const id = ev.conversationId ?? ev.linked?.[0] ?? "";
+      if (failed.has(id)) {
+        release.push(ev.id);
+        continue;
+      }
+      try {
+        await applyEvent(ev);
+      } catch (e) {
+        log.warn("conversation event not applied; retrying", { conversation_id: id, topic: ev.topic, error: formatError(e) });
+        failed.add(id);
+        release.push(ev.id);
+      }
+    }
+    await store.releaseEvents(release);
+  };
+
   const pumpOnce = async (): Promise<void> => {
     const fresh = await store.matchPending(now());
     const owned = new Set(deps.ownedConversations());
+    await applyConversationEvents([...owned]);
     await fireDeadlines(owned);
     const targets = new Set(fresh.map((n) => n.conversationId).filter((id) => owned.has(id)));
     // Waits take inbox notifications too.
@@ -206,6 +235,10 @@ export function createNotificationBus(deps: BusDeps): NotificationBus {
     messageArrived(conversationId) {
       if (delivering.has(conversationId)) return;
       waiters.get(conversationId)?.finish({ kind: "cancelled", reason: "message" });
+    },
+
+    onConversationEvent(apply) {
+      applyEvent = apply;
     },
 
     start(intervalMs) {

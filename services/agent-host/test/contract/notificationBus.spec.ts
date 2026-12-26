@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createNotificationBus } from "../../src/notify/bus.js";
 import { globMatch, subscriptionMatches } from "../../src/notify/match.js";
 import { createMemoryNotificationStore } from "../../src/notify/memoryStore.js";
-import type { BusEvent, Subscription } from "../../src/notify/types.js";
+import type { BusEvent, QueuedEvent, Subscription } from "../../src/notify/types.js";
 
 const sub = (over: Partial<Subscription> = {}): Subscription => ({
   id: "sub_1",
@@ -172,6 +172,20 @@ describe("notification bus", () => {
     expect(s).toMatchObject({ topic: "github.*", resource: ci.resource, createdBy: "implicit", delivery: "wake" });
   });
 
+  it("closes answered cards before the turn that reports them", async () => {
+    const store = createMemoryNotificationStore();
+    const order: string[] = [];
+    const bus = createNotificationBus({
+      store,
+      deliverTurn: async () => void order.push("turn"),
+      ownedConversations: () => ["c1"],
+      settleCards: async (id, notes) => void order.push(`settle ${id} ${notes.map((n) => n.data.requestId).join()}`),
+    });
+    await bus.publish({ topic: "broker.approval.answered", source: "broker", resource: "broker:c1", conversationId: "c1", linked: ["c1"], title: "Approved.", body: "", data: { requestId: "r1" } });
+    await bus.pump();
+    expect(order).toEqual(["settle c1 r1", "turn"]);
+  });
+
   it("doesn't re-create a muted implicit subscription", async () => {
     const { store, bus, turns } = setup(["c1"]);
     const ci = { topic: "github.ci.failed", source: "github", resource: "github:pull_request:o/r#1", linked: ["c1"], title: "CI failed", body: "b" };
@@ -263,5 +277,55 @@ describe("notification bus", () => {
       ac.abort();
       expect(await waiting).toEqual({ kind: "cancelled", reason: "stopped" });
     });
+  });
+});
+
+describe("conversation events", () => {
+  const card = (topic: string, conv = "c1", over: Partial<BusEvent> = {}): BusEvent =>
+    event({ topic, source: "controller", resource: `card:${conv}:${topic}`, conversationId: conv, linked: [conv], dedupeKey: `${conv}:${topic}`, ...over });
+
+  it("are applied by the owner in order, never matched or delivered as turns", async () => {
+    const { store, bus, turns } = setup(["c1"]);
+    const applied: string[] = [];
+    bus.onConversationEvent(async (ev) => void applied.push(`${ev.conversationId}:${ev.topic}`));
+    await bus.publish(card("conversation.card.raised"));
+    await bus.publish(card("conversation.card.withdrawn"));
+    await bus.publish(card("conversation.card.raised", "c2"));
+    await bus.pump();
+    expect(applied).toEqual(["c1:conversation.card.raised", "c1:conversation.card.withdrawn"]);
+    expect(turns).toEqual([]);
+    expect(await store.listSubscriptions("c1", 0)).toEqual([]);
+    await bus.pump();
+    expect(applied).toHaveLength(2);
+  });
+
+  it("wait for a host that takes ownership", async () => {
+    const owned: string[] = [];
+    const { bus } = setup(owned);
+    const applied: string[] = [];
+    bus.onConversationEvent(async (ev) => void applied.push(ev.topic));
+    await bus.publish(card("conversation.card.raised"));
+    await bus.pump();
+    expect(applied).toEqual([]);
+    owned.push("c1");
+    await bus.pump();
+    expect(applied).toEqual(["conversation.card.raised"]);
+  });
+
+  it("retry from the first failure, keeping the conversation's order", async () => {
+    const { bus } = setup(["c1"]);
+    const applied: string[] = [];
+    let fail = true;
+    bus.onConversationEvent(async (ev: QueuedEvent) => {
+      if (fail && ev.topic === "conversation.card.raised") throw new Error("no bridge");
+      applied.push(ev.topic);
+    });
+    await bus.publish(card("conversation.card.raised"));
+    await bus.publish(card("conversation.card.withdrawn"));
+    await bus.pump();
+    expect(applied).toEqual([]);
+    fail = false;
+    await bus.pump();
+    expect(applied).toEqual(["conversation.card.raised", "conversation.card.withdrawn"]);
   });
 });

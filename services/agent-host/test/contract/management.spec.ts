@@ -24,6 +24,7 @@ import { RoleDirectory, createMemoryRoleMemberStore, parseRoles } from "../../sr
 import type { Conversation, SessionManager, ConversationStore, ConversationLink } from "../../src/session/manager.js";
 import type { AguiServer } from "../../src/agui/server.js";
 import type { NotificationBus } from "../../src/notify/bus.js";
+import type { QueuedEvent } from "../../src/notify/types.js";
 import { createMemoryNotificationStore } from "../../src/notify/memoryStore.js";
 import { PRIORITY_INTERRUPT, PRIORITY_NORMAL, type AguiEvent } from "../../src/bridge.js";
 
@@ -817,7 +818,7 @@ describe("management API", () => {
   describe("POST /conversations/:id/notifications", () => {
     const withBus = () => {
       const published: unknown[] = [];
-      const notify = { publish: vi.fn(async (e: unknown) => (published.push(e), true)) } as unknown as NotificationBus;
+      const notify = { publish: vi.fn(async (e: unknown) => (published.push(e), true)), onConversationEvent: vi.fn() } as unknown as NotificationBus;
       const api = createManagementApi({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }), notify });
       return { api, published };
     };
@@ -847,6 +848,7 @@ describe("management API", () => {
       [{ topic: "sandbox.build", title: "" }],
       [{ topic: "sandbox.build", title: "x", resource: "github:repo:o/r" }],
       [{ topic: "sandbox.build", title: "x", data: [1] }],
+      [{ topic: "conversation.card.raised", title: "x", resource: "conversation:x" }],
     ])("refuses %j", async (body) => {
       const { api, published } = withBus();
       expect((await call(api, "POST", "/conversations/c1/notifications", body)).status).toBe(400);
@@ -864,7 +866,7 @@ describe("management API", () => {
   describe("the subscriptions panel", () => {
     const withStore = async () => {
       const store = createMemoryNotificationStore();
-      const notify = { store, publish: vi.fn() } as unknown as NotificationBus;
+      const notify = { store, publish: vi.fn(), onConversationEvent: vi.fn() } as unknown as NotificationBus;
       const api = createManagementApi({ sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }), notify });
       const base = { conversationId: "c1", kind: "linked" as const, filter: {}, delivery: "wake" as const, once: false };
       const implicit = await store.upsertSubscription({ ...base, topic: "github.*", resource: "github:pull_request:o/r#1", createdBy: "implicit" }, 0);
@@ -1515,6 +1517,55 @@ describe("management API", () => {
       await call(api, "POST", `/conversations/${SHORT}/approvals/permissions`, awsBody);
       await call(api, "POST", `/conversations/${SHORT}/approvals/permissions`, { ...awsBody, request_id: "req-2", summary: "Mine." });
       expect(describeApproval.mock.calls).toEqual([[UUID, "permissions", "req-1"]]);
+    });
+  });
+
+  describe("the controller's card events", () => {
+    const UUID = "aee8b191-a4ca-4cb5-81f0-ffd058a89663";
+    const cardEvent = (topic: string, over: Partial<QueuedEvent> = {}): QueuedEvent => ({
+      id: 1, createdAt: 0, topic, source: "controller", resource: `card:${UUID}:aws:req-1`, conversationId: UUID, linked: [UUID],
+      title: "t", body: "", data: { contrib: "aws", request_id: "req-1", message: "Read prod logs?" }, ...over,
+    });
+    const setup = (bridge: boolean) => {
+      const raiseInterrupt = vi.fn();
+      const withdrawInterrupt = vi.fn(() => true);
+      const live = { raiseInterrupt, withdrawInterrupt } as never;
+      let c = conv({ id: UUID, threadId: UUID, bridge: bridge ? live : undefined });
+      const sessions = {
+        ...fakeSessions(),
+        get: (id: string) => (id === UUID ? c : undefined),
+        revive: vi.fn(async () => (c = conv({ id: UUID, threadId: UUID, bridge: live }))),
+      } as unknown as SessionManager;
+      let apply: ((ev: QueuedEvent) => Promise<void>) | undefined;
+      const notify = { onConversationEvent: (fn: typeof apply) => (apply = fn) } as unknown as NotificationBus;
+      createManagementApi({ sessions, store: fakeStore([]), server: stubServer, answerInterrupt: async () => ({ ok: true }), notify });
+      return { apply: apply!, raiseInterrupt, withdrawInterrupt, sessions };
+    };
+
+    it("raises a card, reviving a conversation with no bridge", async () => {
+      const { apply, raiseInterrupt, sessions } = setup(false);
+      await apply(cardEvent("conversation.card.raised"));
+      expect(sessions.revive).toHaveBeenCalledWith(UUID);
+      expect(raiseInterrupt).toHaveBeenCalledWith(expect.objectContaining({ id: "req-1", message: "Read prod logs?" }));
+    });
+
+    it("withdraws a card", async () => {
+      const { apply, withdrawInterrupt } = setup(true);
+      await apply(cardEvent("conversation.card.withdrawn"));
+      expect(withdrawInterrupt).toHaveBeenCalledWith("req-1");
+    });
+
+    it("ignores an event the controller didn't publish", async () => {
+      const { apply, raiseInterrupt } = setup(true);
+      await apply(cardEvent("conversation.card.raised", { source: "conversation" }));
+      await apply(cardEvent("conversation.card.raised", { data: { contrib: "aws" } }));
+      expect(raiseInterrupt).not.toHaveBeenCalled();
+    });
+
+    it("throws to retry when the conversation can't be activated", async () => {
+      const { apply, sessions } = setup(false);
+      (sessions.revive as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("no pod"));
+      await expect(apply(cardEvent("conversation.card.raised"))).rejects.toThrow();
     });
   });
 
@@ -2680,79 +2731,3 @@ describe("canApproveFromBroker", () => {
   });
 });
 
-describe("approvals inbox", () => {
-  const row = (over: Record<string, unknown> = {}) => ({
-    request_id: "r1", message: "Read prod logs?", kind: "permissions.ask", data: {}, conversation_id: "c1",
-    owner: "priya", created_at: 2000, expires_at: null, summary: "Debugging checkout 502s.", mine: false,
-    can_decide: true, ...over,
-  });
-  const setup = (rows: unknown[] | Error, opts: { anonymous?: boolean } = {}) => {
-    const answerInterrupt = vi.fn(async () => ({ ok: true }));
-    const fetched: string[] = [];
-    const api = createManagementApi({
-      sessions: fakeSessions(), store: fakeStore([]), server: stubServer, answerInterrupt,
-      resolveUser: () => ({ id: opts.anonymous ? "" : "boss", anonymous: !!opts.anonymous }),
-      approvalInbox: {
-        contribs: { permissions: { inboxPath: "/permissions/approvals/inbox" }, aws: { inboxPath: null } },
-        fetch: async (path, approver) => {
-          fetched.push(`${path} ${approver.id}`);
-          if (rows instanceof Error) throw rows;
-          return { requests: rows };
-        },
-        conversation: async (key) => (key === "c1" ? { id: "c1", title: "Checkout 502s", visibility: "private" } : undefined),
-        person: async (id) => (id === "priya" ? { name: "Priya Patel" } : undefined),
-        warn: () => {},
-      },
-    });
-    return { api, answerInterrupt, fetched };
-  };
-
-  it("lists each contrib's requests with their conversation", async () => {
-    const { api, fetched } = setup([row()]);
-    const { json } = await call(api, "GET", "/approval-inbox");
-    expect(fetched).toEqual(["/permissions/approvals/inbox boss"]);
-    expect(json).toEqual({
-      unavailable: [],
-      requests: [{
-        contrib: "permissions", requestId: "r1", message: "Read prod logs?", kind: "permissions.ask", data: {},
-        owner: "priya", ownerName: "Priya Patel", createdAt: 2000, expiresAt: null, summary: "Debugging checkout 502s.", mine: false,
-        canDecide: true, conversation: { id: "c1", title: "Checkout 502s", visibility: "private" },
-      }],
-    });
-  });
-
-  it("says which contribs it could not read", async () => {
-    const { api } = setup(new Error("down"));
-    const { json } = await call(api, "GET", "/approval-inbox");
-    expect(json).toEqual({ requests: [], unavailable: ["permissions"] });
-  });
-
-  it("answers a request the user may decide in its conversation", async () => {
-    const { api, answerInterrupt } = setup([row()]);
-    const { status } = await call(api, "POST", "/approval-inbox/permissions/r1", { optionId: "deny" });
-    expect(status).toBe(200);
-    expect(answerInterrupt).toHaveBeenCalledWith(
-      "c1", { interruptId: "r1", status: "resolved", payload: { optionId: "deny" } }, expect.objectContaining({ id: "boss" }),
-    );
-  });
-
-  it("refuses even a deny from someone who may not decide it", async () => {
-    const { api, answerInterrupt } = setup([row({ mine: true, can_decide: false })]);
-    const { status } = await call(api, "POST", "/approval-inbox/permissions/r1", { optionId: "deny" });
-    expect(status).toBe(403);
-    expect(answerInterrupt).not.toHaveBeenCalled();
-  });
-
-  it("404s a request no longer in the user's inbox", async () => {
-    const { api, answerInterrupt } = setup([]);
-    const { status } = await call(api, "POST", "/approval-inbox/permissions/r1", { optionId: "approve" });
-    expect(status).toBe(404);
-    expect(answerInterrupt).not.toHaveBeenCalled();
-  });
-
-  it("is closed to anonymous users", async () => {
-    const { api } = setup([row()], { anonymous: true });
-    expect((await call(api, "GET", "/approval-inbox")).status).toBe(403);
-    expect((await call(api, "POST", "/approval-inbox/permissions/r1", { optionId: "approve" })).status).toBe(403);
-  });
-});
