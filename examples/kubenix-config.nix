@@ -8,11 +8,11 @@
 {
   # No platform.nix import: evalPlatform supplies it.
 
-  kubenix.project = "agent-sandbox";
+  kubenix.project = "scooter";
   kubernetes.version = "1.31";
 
   scooter = {
-    namespace = "agent-sandbox";
+    namespace = "scooter";
 
     # The HS256 key for conversation tokens, created out-of-band with
     # `kubectl create secret generic agent-conv-token-secret --from-literal=secret=$(openssl rand -hex 32)`.
@@ -35,11 +35,11 @@
     fakeAgent = true;
 
     # Required by the default user-namespaced sandbox: a cgroup-delegating runtime.
-    sandboxRuntimeClass = "crun";
+    workspace.runtimeClass = "crun";
 
     # The scheduler reserves the full request per sandbox, so size this down on
     # small clusters.
-    sandboxResources = {
+    workspace.resources = {
       requests = { cpu = "2"; memory = "4Gi"; };
       limits = { cpu = "2"; memory = "4Gi"; };
     };
@@ -85,7 +85,7 @@
       mcp.enable = true;
     };
 
-    # Config files mounted byte-for-byte as a flat dir at /etc/agent-sandbox/config.
+    # Config files mounted byte-for-byte as a flat dir at /etc/scooter/config.
     deployTools.configFiles = {
       "nix.conf" = ''
         extra-substituters = http://atticd.nix-cache.svc.cluster.local:8080/itops
@@ -149,7 +149,7 @@
 
     # The sandbox size menu: the only shapes the UI offers and the agent may
     # request, each rendered with requests == limits.
-    sandboxSizes = {
+    workspace.sizes = {
       small = { cpu = "1"; memory = "2Gi"; hint = "A single service, small repos."; };
       # Exactly one preset carries `default = true`.
       medium = { cpu = "2"; memory = "4Gi"; hint = "Builds and test suites."; default = true; };
@@ -159,7 +159,7 @@
     };
     # The extended resource a preset's `gpu` requests. CDI-based device plugins
     # advertise other names (e.g. "nvidia.com/gpu-all").
-    sandboxGpuResource = "nvidia.com/gpu";
+    workspace.gpuResource = "nvidia.com/gpu";
 
     # `replicas` is the agent-host floor the controller scales above, and
     # retentionMaxAgeMs = 0 disables auto-reaping.
@@ -168,7 +168,7 @@
     # Spread and a PDB keep these up through drains.
     availability.maxUnavailable = 1;
     idleSuspendMs = 30 * 60 * 1000;
-    sandboxUpdatePolicy = "deferred";
+    workspace.updatePolicy = "deferred";
     retentionMaxAgeMs = 0;
 
     # Cron tasks that prompt a conversation; SA tokens authenticate both ways.

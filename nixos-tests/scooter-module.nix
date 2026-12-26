@@ -21,7 +21,7 @@ pkgs.testers.runNixOSTest {
   nodes.machine = { config, pkgs, lib, ... }: {
     imports = [ sandboxModule ] ++ reconverge.contribSandbox.modules;
 
-    # The out-of-tree contrib wired as pkgs/sandbox-os wires one.
+    # The out-of-tree contrib wired as pkgs/workspace-os wires one.
     programs.scooterModule.contribSrcs = reconverge.contribSandbox.outOfTreeSrcs;
     programs.scooterModule.extraReconvergeModuleFiles = reconverge.contribSandbox.treeRelative;
 
@@ -32,7 +32,7 @@ pkgs.testers.runNixOSTest {
     programs.scooterModule.applyOnBoot = lib.mkForce false;
 
     # The mounted `.scooter` dir, a ConfigMap in production.
-    environment.etc."agent-sandbox/scooter/module.nix".source =
+    environment.etc."scooter/deployment/module.nix".source =
       "${scooterFixture}/module.nix";
 
     # Pre-seed the closures the in-pod build needs offline, including `hello`, the lazy tool the module declares.

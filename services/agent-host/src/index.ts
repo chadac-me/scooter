@@ -12,6 +12,8 @@
  *                               ExecBackend = K8s exec API into the sandbox pod
  */
 
+// TODO(remove next release): must stay first, before modules read the env.
+import "./config/legacyEnv.js";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -267,10 +269,10 @@ export function configFromEnv(): AgentHostConfig & AgentHostConfigExtra {
   const useFakeAgent = process.env.GOOSE_BIN === "fake";
   const fakeAgentPath = new URL("./fakeAgent.js", import.meta.url).pathname;
     // The agent and the sandbox are separate choices: GOOSE_BIN=fake picks a deterministic
-    // agent, while the sandbox is faked only out of a cluster (or with FAKE_SANDBOX=1).
+    // agent, while the sandbox is faked only out of a cluster (or with FAKE_WORKSPACE=1).
     const inCluster = process.env.KUBERNETES_SERVICE_HOST !== undefined;
     const fakeSandbox =
-      process.env.FAKE_SANDBOX === "1" || (useFakeAgent && !inCluster);
+      process.env.FAKE_WORKSPACE === "1" || (useFakeAgent && !inCluster);
   // Outside a cluster the /var/lib paths are not writable, so default to an OS temp dir.
   const defaultStatePath = fakeSandbox
     ? join(tmpdir(), "agent-host", "conversations")
@@ -278,8 +280,8 @@ export function configFromEnv(): AgentHostConfig & AgentHostConfigExtra {
   const defaultScratchPath = fakeSandbox ? join(tmpdir(), "agent-scratch") : "/var/lib/agent-scratch";
   return {
     port: Number(process.env.PORT ?? 8080),
-    namespace: process.env.NAMESPACE ?? "agent-sandbox",
-    sandboxImage: process.env.SANDBOX_IMAGE ?? "agent-sandbox-os:latest",
+    namespace: process.env.NAMESPACE ?? "scooter",
+    sandboxImage: process.env.WORKSPACE_IMAGE ?? "agent-workspace-os:latest",
     // An ephemeral per-pod cache of the conversations this pod serves, never the durable
     // record; STATE_PATH is the older name, still honored.
     localStatePath: process.env.LOCAL_STATE_PATH ?? process.env.STATE_PATH ?? defaultStatePath,
@@ -294,8 +296,8 @@ export function configFromEnv(): AgentHostConfig & AgentHostConfigExtra {
     commandTimeoutMs: Number(process.env.COMMAND_TIMEOUT_MS ?? 5 * 60 * 1000),
     // Dead-on-arrival run watchdog; FIRST_ACTIVITY_TIMEOUT_MS=0 disables.
     firstActivityTimeoutMs: Number(process.env.FIRST_ACTIVITY_TIMEOUT_MS ?? 60 * 1000),
-    // Sandbox cold-start budget; SANDBOX_WAIT_MS=0 disables.
-    sandboxWaitMs: Number(process.env.SANDBOX_WAIT_MS ?? 5 * 60 * 1000),
+    // Sandbox cold-start budget; WORKSPACE_WAIT_MS=0 disables.
+    sandboxWaitMs: Number(process.env.WORKSPACE_WAIT_MS ?? 5 * 60 * 1000),
     livenessProbeMs: Number(process.env.AGENT_LIVENESS_PROBE_MS ?? 30 * 1000),
     fakeSandbox,
     // The default model and the offered ids are derived from the catalog.
@@ -303,7 +305,7 @@ export function configFromEnv(): AgentHostConfig & AgentHostConfigExtra {
     model: catalog.defaultId,
     availableModels: availableIds(catalog),
     agentName: process.env.AGENT_NAME ?? "Scooter",
-    skillsDir: process.env.SKILLS_DIR ?? "/etc/agent-sandbox/skills",
+    skillsDir: process.env.SKILLS_DIR ?? "/etc/scooter/skills",
     themesDir: process.env.THEMES_DIR ?? "/etc/scooter/themes",
     blockingTools: parseBlockingTools(process.env.BLOCKING_TOOLS_JSON, (m) => hostLog.warn(m)),
     sensitiveTools: parseSensitiveTools(process.env.SENSITIVE_TOOLS_JSON, (m) => hostLog.warn(m)),
@@ -421,7 +423,7 @@ export function floorTagOf(
   return "goose";
 }
 
-/** Owners whose fake sandbox starts slowly when FAKE_SANDBOX_COLD_MS is set (e2e). */
+/** Owners whose fake sandbox starts slowly when FAKE_WORKSPACE_COLD_MS is set (e2e). */
 export const COLD_POD_OWNER_PREFIX = "cold-pod-";
 
 /** No-op provisioner for local UI testing (no cluster); `coldMs` says how long a
@@ -636,14 +638,14 @@ export async function hydrateWithRetry(
 export async function main(
   config: AgentHostConfig & Partial<AgentHostConfigExtra> = configFromEnv(),
 ): Promise<() => Promise<void>> {
-  // Per-conversation service origins (<label>.<SANDBOX_DOMAIN>); undefined keeps /c/<id>/.
+  // Per-conversation service origins (<label>.<WORKSPACE_DOMAIN>); undefined keeps /c/<id>/.
   const sandboxOrigins = sandboxOriginsFromEnv();
-  const sandboxUserNamespace = process.env.SANDBOX_USER_NAMESPACE === "1";
+  const sandboxUserNamespace = process.env.WORKSPACE_USER_NAMESPACE === "1";
   // Fail fast: an unconfined sandbox's SYS_ADMIN is node root.
   if (!config.fakeSandbox) {
     await checkSandboxConfinement({
       userNamespace: sandboxUserNamespace,
-      allowUnconfined: process.env.SANDBOX_ALLOW_UNCONFINED === "1",
+      allowUnconfined: process.env.WORKSPACE_ALLOW_UNCONFINED === "1",
       serverVersion: () => defaultKubeConfig().makeApiClient(VersionApi).getCode(),
     });
   }
@@ -654,34 +656,34 @@ export async function main(
     : createK8sProvisioner({
         namespace: config.namespace,
         sandboxImage: config.sandboxImage,
-        // imagePullPolicy for the sandbox pod; SANDBOX_PULL_POLICY=IfNotPresent on a
+        // imagePullPolicy for the sandbox pod; WORKSPACE_PULL_POLICY=IfNotPresent on a
         // side-loaded local cluster.
         sandboxPullPolicy:
-          (process.env.SANDBOX_PULL_POLICY as "Always" | "IfNotPresent" | "Never") || undefined,
+          (process.env.WORKSPACE_PULL_POLICY as "Always" | "IfNotPresent" | "Never") || undefined,
         // The sandbox is the NixOS systemd-PID-1 image, so provision SYS_ADMIN + tmpfs
         // /run,/tmp.
         systemdImage: true,
-        // RuntimeClass for the sandbox pod (SANDBOX_RUNTIME_CLASS, e.g. "crun"); a
+        // RuntimeClass for the sandbox pod (WORKSPACE_RUNTIME_CLASS, e.g. "crun"); a
         // cgroup-delegating runtime lets systemd PID 1 run non-privileged in a private
         // cgroup namespace.
-        sandboxRuntimeClass: process.env.SANDBOX_RUNTIME_CLASS || undefined,
-        volumeClaims: parseVolumeClaims(process.env.SANDBOX_VOLUME_CLAIMS),
-        // SANDBOX_USER_NAMESPACE=1 runs the sandbox in its own user namespace with an unmasked /proc.
+        sandboxRuntimeClass: process.env.WORKSPACE_RUNTIME_CLASS || undefined,
+        volumeClaims: parseVolumeClaims(process.env.WORKSPACE_VOLUME_CLAIMS),
+        // WORKSPACE_USER_NAMESPACE=1 runs the sandbox in its own user namespace with an unmasked /proc.
         sandboxUserNamespace,
-        // SANDBOX_UPDATE_POLICY=immediate replaces a running pod on a template change.
-        updatePolicy: process.env.SANDBOX_UPDATE_POLICY === "immediate" ? "immediate" : "deferred",
-        // SANDBOX_RESOURCES is a JSON {requests,limits} override of the provisioner's
+        // WORKSPACE_UPDATE_POLICY=immediate replaces a running pod on a template change.
+        updatePolicy: process.env.WORKSPACE_UPDATE_POLICY === "immediate" ? "immediate" : "deferred",
+        // WORKSPACE_RESOURCES is a JSON {requests,limits} override of the provisioner's
         // Guaranteed 2cpu/4Gi default.
-        sandboxResources: process.env.SANDBOX_RESOURCES
-          ? (JSON.parse(process.env.SANDBOX_RESOURCES) as {
+        sandboxResources: process.env.WORKSPACE_RESOURCES
+          ? (JSON.parse(process.env.WORKSPACE_RESOURCES) as {
               requests?: { cpu?: string; memory?: string };
               limits?: { cpu?: string; memory?: string };
             })
           : undefined,
         // A disk-backed PVC upper for the overlay Nix store at /nix/.scooter-rw, persisting
-        // runtime nix builds across suspend/resume; SANDBOX_OVERLAY_STORE=0 opts out.
-        overlayStore: (process.env.SANDBOX_OVERLAY_STORE || "1") !== "0",
-        overlayStorage: process.env.SANDBOX_OVERLAY_STORAGE || undefined,
+        // runtime nix builds across suspend/resume; WORKSPACE_OVERLAY_STORE=0 opts out.
+        overlayStore: (process.env.WORKSPACE_OVERLAY_STORE || "1") !== "0",
+        overlayStorage: process.env.WORKSPACE_OVERLAY_STORAGE || undefined,
         // Warm overlay pool: reserve a pooled PV before each start.
         warmStore: process.env.WARM_STORE_URL
           ? {
@@ -697,9 +699,9 @@ export async function main(
         // (CSV) and SCOOTER_ENV (JSON, or k=v;k=v).
         scooterConfigMap: process.env.SCOOTER_CONFIGMAP || undefined,
         // A consumer patch deep-merged onto each generated Sandbox, read fresh at create time.
-        manifestOverlayConfigMap: process.env.SANDBOX_MANIFEST_OVERLAY_CONFIGMAP || undefined,
+        manifestOverlayConfigMap: process.env.WORKSPACE_MANIFEST_OVERLAY_CONFIGMAP || undefined,
         // A ConfigMap of deployment config files mounted as a flat dir at
-        // /etc/agent-sandbox/config, so multi-line config survives the controller's
+        // /etc/scooter/config, so multi-line config survives the controller's
         // newline mangling.
         configFilesConfigMap: process.env.SCOOTER_CONFIG_FILES_CONFIGMAP || undefined,
         extraTokenAudiences: (process.env.SCOOTER_TOKEN_AUDIENCES || "")
@@ -710,12 +712,12 @@ export async function main(
         sandboxOrigins,
         // The deployment's named size catalog and default preset, for the resize tools and
         // the UI picker.
-        sizePresetsJson: process.env.SANDBOX_SIZES_JSON || undefined,
-        defaultSizeName: process.env.SANDBOX_DEFAULT_SIZE_NAME || undefined,
+        sizePresetsJson: process.env.WORKSPACE_SIZES_JSON || undefined,
+        defaultSizeName: process.env.WORKSPACE_DEFAULT_SIZE_NAME || undefined,
       });
   // Bound once the session manager exists; the cold-pod hold keys on the owner.
   let ownerOf: (threadId: string) => string | undefined = () => undefined;
-  const coldPodMs = Number(process.env.FAKE_SANDBOX_COLD_MS) || 0;
+  const coldPodMs = Number(process.env.FAKE_WORKSPACE_COLD_MS) || 0;
   const provisioner =
     k8sProvisioner ??
     createNoopProvisioner((threadId) =>
@@ -1483,9 +1485,9 @@ export async function main(
     setTitle: (id: string, title: string) => sessions.setTitle(id, title, { force: true }),
   };
 
-  // Growing /workspace; off without SANDBOX_WORKSPACE_MAX_STORAGE.
+  // Growing /workspace; off without WORKSPACE_VOLUME_MAX_STORAGE.
   const workspaceLimits = k8sProvisioner
-    ? parseWorkspaceLimits(process.env.SANDBOX_WORKSPACE_MAX_STORAGE, process.env.SANDBOX_WORKSPACE_AUTO_MAX_STORAGE)
+    ? parseWorkspaceLimits(process.env.WORKSPACE_VOLUME_MAX_STORAGE, process.env.WORKSPACE_VOLUME_AUTO_MAX_STORAGE)
     : undefined;
   const workspaceVolume: WorkspaceVolumeClient | undefined = k8sProvisioner
     ? {
@@ -1539,9 +1541,9 @@ export async function main(
         waitForSandbox: async (id: string, timeoutMs: number) => {
           const conv = sessions.get(id as SessionId);
           const sb = conv?.sandbox;
-          if (!sb) return "this conversation has no sandbox";
+          if (!sb) return "this conversation has no workspace";
           // Only revive() resumes it; don't poll for a pod.
-          if (conv.status === "suspended") return "this conversation is suspended, so its sandbox is stopped; it restarts with the next message";
+          if (conv.status === "suspended") return "this conversation is suspended, so its workspace is stopped; it restarts with the next message";
           return waitForSandboxPod(sb, { timeoutMs, ensureRunning: healingResume(id as SessionId, sb) });
         },
         workspace: workspaceToolsWiring,
@@ -1964,7 +1966,7 @@ export async function main(
           serverFor: (id, name) => sandboxMcpServers.get(id, name),
           podIPFor: async (id) => {
             const ref = sessions.get(id)?.sandbox;
-            if (!ref) throw new Error(`no sandbox for conversation ${id}`);
+            if (!ref) throw new Error(`no workspace for conversation ${id}`);
             return (await resolvePodTarget(ref)).podIP;
           },
           invalidate: (id) => sandboxMcpServers.invalidate(id),
@@ -2580,7 +2582,7 @@ export async function main(
             // failure.
             const headline = st.died
               ? `Background job \`${st.jobId}\` (${st.command}) was KILLED before it finished ` +
-                `(the sandbox restarted or the process was terminated). Its output stops wherever it died, ` +
+                `(the workspace restarted or the process was terminated). Its output stops wherever it died, ` +
                 `and it did NOT complete — re-run it if you still need the result.`
               : `Background job \`${st.jobId}\` (${st.command}) finished with exit code ${st.exitCode}.`;
             const body =

@@ -76,30 +76,30 @@ describe("sandboxManifest overlay upper — ONE uniform shape, always the vct", 
 
 describe("imageTagOf — the pool version key (must match kubenix + the controller)", () => {
   it("takes the tag after the last colon", () => {
-    expect(imageTagOf("agent-sandbox-os:latest")).toBe("latest");
+    expect(imageTagOf("agent-workspace-os:latest")).toBe("latest");
   });
   it("is not fooled by a registry port", () => {
-    expect(imageTagOf("localhost:5000/agent-sandbox-os:scooter-git-abc")).toBe("scooter-git-abc");
+    expect(imageTagOf("localhost:5000/agent-workspace-os:scooter-git-abc")).toBe("scooter-git-abc");
   });
   it("returns '' for a registry-port ref with no tag", () => {
-    expect(imageTagOf("localhost:5000/agent-sandbox-os")).toBe("");
+    expect(imageTagOf("localhost:5000/agent-workspace-os")).toBe("");
   });
   it("strips a digest", () => {
-    expect(imageTagOf("agent-sandbox-os:latest@sha256:deadbeef")).toBe("latest");
+    expect(imageTagOf("agent-workspace-os:latest@sha256:deadbeef")).toBe("latest");
   });
   it("returns '' for an untagged / empty ref", () => {
-    expect(imageTagOf("agent-sandbox-os")).toBe("");
+    expect(imageTagOf("agent-workspace-os")).toBe("");
     expect(imageTagOf("")).toBe("");
   });
 });
 
 describe("sandboxManifest deployment config-files ConfigMap", () => {
-  it("mounts the config-files CM read-only as a flat dir at /etc/agent-sandbox/config", () => {
+  it("mounts the config-files CM read-only as a flat dir at /etc/scooter/config", () => {
     // The kubelet mounts ConfigMap data byte-for-byte, so multi-line files survive.
     const m = render({ configFilesConfigMap: "deploy-config-files" });
     const mounts = m.spec.podTemplate.spec.containers[0].volumeMounts ?? [];
     const mount = mounts.find((v) => v.name === "deploy-config");
-    expect(mount?.mountPath).toBe("/etc/agent-sandbox/config");
+    expect(mount?.mountPath).toBe("/etc/scooter/config");
     expect(mount?.readOnly).toBe(true);
 
     const vol = (m.spec.podTemplate.spec.volumes ?? []).find((v) => v.name === "deploy-config");

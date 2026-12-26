@@ -14,8 +14,8 @@ import {
   type CallerVerdict,
 } from "../../src/auth/callerAuth.js";
 
-const ROUTER = "system:serviceaccount:agent-sandbox:conversation-router";
-const SANDBOX = "system:serviceaccount:agent-sandbox:sandbox-abc";
+const ROUTER = "system:serviceaccount:scooter:conversation-router";
+const SANDBOX = "system:serviceaccount:scooter:sandbox-abc";
 
 /** An unsigned JWT-shaped token expiring at `expSec`; the fake reviewer decides validity. */
 function token(name: string, expSec = 2_000_000_000): string {
@@ -150,11 +150,11 @@ describe("agent-host server with caller auth", () => {
   });
 
   it("exempts the conversation-token MCP routes, and only those", () => {
-    for (const path of ["/mcp", "/broker-mcp", "/sandbox-tools-mcp", "/sandbox-mcp/fetch"]) {
+    for (const path of ["/mcp", "/broker-mcp", "/workspace-tools-mcp", "/workspace-mcp/fetch"]) {
       expect(callerAuthExempt("POST", path)).toBe(true);
       expect(callerAuthExempt("GET", path)).toBe(true);
     }
-    for (const path of ["/mcpx", "/sandbox-mcp/a/b", "/c/x/mcp", "/internal/revive"]) {
+    for (const path of ["/mcpx", "/workspace-mcp/a/b", "/c/x/mcp", "/internal/revive"]) {
       expect(callerAuthExempt("POST", path)).toBe(false);
     }
   });

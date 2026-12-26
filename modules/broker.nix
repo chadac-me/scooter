@@ -276,7 +276,7 @@ in
                 env = [
                   { name = "PORT"; value = "8080"; }
                   { name = "TOKEN_AUDIENCE"; value = "agent-broker"; }
-                  { name = "SANDBOX_NAMESPACE"; value = cfg.namespace; }
+                  { name = "WORKSPACE_NAMESPACE"; value = cfg.namespace; }
                   { name = "TEST_PROVIDER_ENABLED"; value = lib.boolToString bcfg.testProvider; }
                   # Where the broker POSTs auto-linked PRs/issues and approval
                   # interrupts.
@@ -463,9 +463,9 @@ in
 
     # The sandbox half: the CA/hosts ConfigMap (optional, so pods start before the
     # broker first publishes it) and the env that points HTTPS clients at the in-pod
-    # shim (modules/sandbox-os/forge-proxy.nix). The bundle paths exist from boot:
+    # shim (modules/workspace-os/forge-proxy.nix). The bundle paths exist from boot:
     # activation appends the forge CA to the system bundle before systemd starts.
-    scooter.sandboxPod = {
+    scooter.workspace.pod = {
       extraVolumes = [
         { name = "forge-ca"; configMap = { name = "scooter-forge-ca"; optional = true; }; }
       ];
