@@ -2,9 +2,9 @@
  * Tier-2 cluster: the deployment `.scooter` injection path end to end in the real OCI image.
  *
  * A deployment ships a `.scooter` ConfigMap (module.nix, flake.nix and a tool source) mounted at
- * /etc/agent-sandbox/scooter; the boot unit runs `scooter-apply-module --detach`, which builds
+ * /etc/scooter/deployment; the boot unit runs `scooter-apply-module --detach`, which builds
  * and switches to the base plus the mounted module in the background. The module declares the
- * tool as a `programs.injectedTools` stub resolving `path:/etc/agent-sandbox/scooter#<tool>`, so
+ * tool as a `programs.injectedTools` stub resolving `path:/etc/scooter/deployment#<tool>`, so
  * after the boot converge the tool is on PATH and builds on first call. The spec asserts both
  * that the tool lands on PATH and that the async status reaches a terminal state.
  */
@@ -14,12 +14,12 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { withCluster, clusterTestsEnabled, type Cluster } from "../support/cluster.js";
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
-const NS = "agent-sandbox-converge-test";
-const IMAGE = process.env.OVERLAY_IMAGE ?? "agent-sandbox-os:latest";
+const NS = "scooter-converge-test";
+const IMAGE = process.env.OVERLAY_IMAGE ?? "agent-workspace-os:latest";
 const POD = "converge-boot";
 const SELECTOR = "app=converge-boot";
 const UPPER = "/nix/.scooter-rw";
-const SCOOTER_MOUNT = "/etc/agent-sandbox/scooter";
+const SCOOTER_MOUNT = "/etc/scooter/deployment";
 const STATUS = "/run/scooter/env-switch/status";
 const TOOL = "review-app";
 
@@ -33,7 +33,7 @@ const STORE_DIAGNOSTIC = [
   // Pass the experimental features explicitly so the diagnostic cannot die on a missing feature.
   "EF='--extra-experimental-features nix-command --extra-experimental-features read-only-local-store --extra-experimental-features local-overlay-store'",
   "AP=$(readlink -f /run/current-system/sw/bin/scooter-apply-module)",
-  "TREE=$(grep -o '/nix/store/[a-z0-9]*-sandbox-os-src' \"$AP\" | head -1)",
+  "TREE=$(grep -o '/nix/store/[a-z0-9]*-workspace-os-src' \"$AP\" | head -1)",
   'echo "tree=$TREE"',
   'echo "--- tree present on disk? ---"; ls -ld "$TREE" "/nix/.scooter-ro/${TREE#/nix/store/}" 2>&1',
   'echo "--- tree: merged (local-overlay) store ---"; nix $EF path-info "$TREE" 2>&1 | head -3',

@@ -7,12 +7,12 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 
 import { withCluster, clusterTestsEnabled, type Cluster } from "../support/cluster.js";
 import { createK8sProvisioner } from "../../services/agent-host/src/session/k8sProvisioner.js";
-import type { SandboxProvisioner } from "../../services/agent-host/src/session/manager.js";
+import type { WorkspaceProvisioner } from "../../services/agent-host/src/session/manager.js";
 import type { SandboxRef } from "../../services/agent-host/src/types.js";
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
-const NS = "agent-sandbox-test";
-const IMAGE = process.env.SANDBOX_IMAGE ?? "agent-sandbox-os:latest";
+const NS = "scooter-test";
+const IMAGE = process.env.WORKSPACE_IMAGE ?? "agent-workspace-os:latest";
 const SELECTOR = (id: string) => `agents.x-k8s.io/sandbox-name=conv-${id}`;
 type SandboxStatus = {
   status?: { conditions?: Array<{ type: string; status: string; reason?: string; message?: string }> };
@@ -28,13 +28,13 @@ const suspendedP = (s: SandboxStatus) => {
 
 maybe("suspend / resume workspace persistence", () => {
   let cluster: Cluster;
-  let provisioner: SandboxProvisioner;
+  let provisioner: WorkspaceProvisioner;
   let ref: SandboxRef;
   const id = "testpersist1";
 
   beforeAll(async () => {
     cluster = await withCluster({ installController: true, namespace: NS });
-    provisioner = createK8sProvisioner({ namespace: NS, sandboxImage: IMAGE });
+    provisioner = createK8sProvisioner({ namespace: NS, workspaceImage: IMAGE });
     ref = await provisioner.create(id);
     await cluster.waitFor("Sandbox", `conv-${id}`, readyP, 180_000, NS);
   }, 240_000);

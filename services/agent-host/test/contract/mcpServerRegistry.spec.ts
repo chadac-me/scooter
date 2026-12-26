@@ -20,7 +20,7 @@ import {
 } from "../../src/agent/mcpServerRegistry.js";
 import type { SandboxRef } from "../../src/types.js";
 
-const REF: SandboxRef = { name: "conv-1", namespace: "agent-sandbox" };
+const REF: SandboxRef = { name: "conv-1", namespace: "scooter" };
 
 const entry = (over: Partial<McpServerDescriptor> = {}) => ({
   name: "alpha",
@@ -77,7 +77,7 @@ function fakePod(opts: { manifest?: string | null; runtime?: string | null; stat
 }
 
 function make(exec: ExecLike, opts?: { ttlMs?: number; now?: () => number }) {
-  return createMcpServerRegistry({ sandboxFor: () => REF, connect: async () => exec }, opts);
+  return createMcpServerRegistry({ workspaceFor: () => REF, connect: async () => exec }, opts);
 }
 
 describe("parseMcpManifest", () => {
@@ -263,12 +263,12 @@ describe("offeredMcpServers", () => {
   it("namespaces each server so it cannot shadow the platform's own tools", async () => {
     const offered = offeredMcpServers([entry({})], urlFor);
     expect(offered).toEqual([
-      { type: "http", name: "sandbox-alpha", url: "http://127.0.0.1:9700/mcp", headers: [] },
+      { type: "http", name: "workspace-alpha", url: "http://127.0.0.1:9700/mcp", headers: [] },
     ]);
   });
 
   it("prefixes even a platform name, so it cannot shadow scooter-env", () => {
-    expect(offeredMcpServers([entry({ name: "scooter-env" })], urlFor)[0].name).toBe("sandbox-scooter-env");
+    expect(offeredMcpServers([entry({ name: "scooter-env" })], urlFor)[0].name).toBe("workspace-scooter-env");
   });
 
   it("attaches the given headers, which carry the conversation token", () => {

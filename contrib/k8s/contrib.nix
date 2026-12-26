@@ -226,7 +226,7 @@ let
         namespaceRoles = mkOption {
           type = types.attrsOf (types.listOf types.str);
           default = { };
-          example = { agent-sandbox = [ "edit" ]; };
+          example = { scooter = [ "edit" ]; };
           description = ''
             ClusterRoles bound to `impersonate.user` in one namespace each, by
             namespace. `edit` covers exec and Secret reads. `inCluster` only.
@@ -314,7 +314,7 @@ in
       # Their results reach the agent but only a reference reaches history.
       agent.sensitiveTools = [ "k8s_secret_reveal" "k8s_exec" ];
 
-      sandbox.module = ./sandbox.nix;
+      workspace.module = ./workspace.nix;
       skills."scooter-k8s.md" = ./skills/scooter-k8s.md;
 
       ui.source = { label = "Kubernetes"; icon = ./icon.svg; };

@@ -21,7 +21,7 @@ import type {
 } from "./types.js";
 import type { BlockingTool, ExecBackend, ToolHooks } from "./types.js";
 import { sdkMessageToUpdates, type SdkMessage } from "./sdkAdapter.js";
-import { createSandboxMcpServer, TOOL_ALIASES } from "./sandboxMcp.js";
+import { createWorkspaceMcpServer, WORKSPACE_SERVER_NAME, TOOL_ALIASES } from "./workspaceMcp.js";
 import { decideTool } from "./toolPolicy.js";
 import { BLOCKING_TOOL_TIMEOUT_S, blockingToolHook } from "./blockingToolHook.js";
 import { debug, debugError } from "./debug.js";
@@ -31,7 +31,7 @@ const denyTool = (reason: string) => ({
   hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason },
 });
 
-/** Hooks match sandbox tools by built-in name: `Bash`, not `mcp__sandbox__bash`. */
+/** Hooks match sandbox tools by built-in name: `Bash`, not `mcp__workspace__bash`. */
 const BUILTIN_FOR: Record<string, string> = Object.fromEntries(Object.entries(TOOL_ALIASES).map(([k, v]) => [v, k]));
 export const hookToolName = (name: string): string => BUILTIN_FOR[name] ?? name;
 
@@ -184,7 +184,7 @@ function sessionMcpServers(offered: unknown[] | undefined, configured: Set<strin
 
 /** Spawn an SDK-backed AcpClient. */
 export async function createSdkAcpClient(deps: SdkAcpClientDeps): Promise<AcpClient> {
-  const { server, toolAliases, disallowedTools } = await createSandboxMcpServer(deps.exec);
+  const { server, toolAliases, disallowedTools } = await createWorkspaceMcpServer(deps.exec);
   const allowedBuiltins = [...Object.values(toolAliases), ...(deps.nativeWebSearch ? ["WebSearch"] : [])];
 
   // Lazy import so the module graph (and unit tests) load without the SDK.
@@ -226,9 +226,9 @@ export async function createSdkAcpClient(deps: SdkAcpClientDeps): Promise<AcpCli
     ...(deps.skills ? { skills: deps.skills } : {}),
     // The SDK's bundled musl `claude` cannot launch on the glibc image, so point it at the glibc CLI on PATH, overridable via CLAUDE_CODE_COMMAND.
     pathToClaudeCodeExecutable: deps.claudeCodePath ?? process.env.CLAUDE_CODE_COMMAND ?? "claude",
-    // `sandbox` routes Bash/Read/Edit/Write into the pod; `scooter-env` is the platform HTTP MCP server carrying the scheduler, chat, background-job, model-switch and resize tools.
+    // `workspace` routes Bash/Read/Edit/Write into the pod; `scooter-env` is the platform HTTP MCP server carrying the scheduler, chat, background-job, model-switch and resize tools.
     mcpServers: {
-      sandbox: server,
+      [WORKSPACE_SERVER_NAME]: server,
       ...(deps.mcpEndpointUrl
         ? {
             "scooter-env": {

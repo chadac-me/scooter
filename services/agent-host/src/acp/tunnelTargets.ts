@@ -4,10 +4,10 @@
  * than host:port mean a user's machine can only reach servers the platform offers it.
  * The conversation id is supplied server-side from the stream's session, never from
  * the frame payload, so a container cannot name another conversation's resources.
- * `sandbox-<name>` resolves only to a server declared in this conversation's own pod.
+ * `workspace-<name>` resolves only to a server declared in this conversation's own pod.
  */
 
-import { MCP_NAME_RE, SANDBOX_PREFIX, type OfferedMcpServer } from "../agent/mcpServerRegistry.js";
+import { MCP_NAME_RE, WORKSPACE_PREFIX, type OfferedMcpServer } from "../agent/mcpServerRegistry.js";
 
 /** The one target every conversation gets: the agent-host's in-process MCP endpoint. */
 export const SCOOTER_ENV = "scooter-env";
@@ -36,10 +36,10 @@ export interface TunnelTargetDeps {
   /** The broker MCP proxy's URL (brokerMcpProxy.url); absent when the broker is not
    *  configured, so scooter-broker is not offered. */
   brokerMcpUrlFor?: () => string;
-  /** sandboxMcpProxy.urlFor; absent offers and resolves no sandbox server. */
-  sandboxMcpUrlFor?: (name: string) => string;
+  /** workspaceMcpProxy.urlFor; absent offers and resolves no sandbox server. */
+  workspaceMcpUrlFor?: (name: string) => string;
   /** Whether `name` is declared in this conversation's pod. */
-  sandboxServerDeclared?: (conversationId: string, name: string) => Promise<boolean>;
+  workspaceServerDeclared?: (conversationId: string, name: string) => Promise<boolean>;
 }
 
 export type TunnelResolution =
@@ -79,18 +79,18 @@ export async function resolveTunnelTarget(
       },
     };
   }
-  if (target.startsWith(SANDBOX_PREFIX)) {
-    const name = target.slice(SANDBOX_PREFIX.length);
-    if (!deps.sandboxMcpUrlFor || !deps.sandboxServerDeclared)
-      return { ok: false, reason: "sandbox MCP servers are not configured on this deployment" };
+  if (target.startsWith(WORKSPACE_PREFIX)) {
+    const name = target.slice(WORKSPACE_PREFIX.length);
+    if (!deps.workspaceMcpUrlFor || !deps.workspaceServerDeclared)
+      return { ok: false, reason: "workspace MCP servers are not configured on this deployment" };
     // Only this conversation's registry decides, so another pod's server never resolves.
-    if (!MCP_NAME_RE.test(name) || !(await deps.sandboxServerDeclared(conversationId, name)))
-      return { ok: false, reason: `no MCP server named ${JSON.stringify(name)} is declared in this sandbox` };
+    if (!MCP_NAME_RE.test(name) || !(await deps.workspaceServerDeclared(conversationId, name)))
+      return { ok: false, reason: `no MCP server named ${JSON.stringify(name)} is declared in this workspace` };
     // The proxy re-checks the server against the conversation the token names.
     return {
       ok: true,
       target: {
-        url: deps.sandboxMcpUrlFor(name),
+        url: deps.workspaceMcpUrlFor(name),
         rule: "sandbox",
         headers: deps.mcpHeadersFor?.(conversationId) ?? [],
       },
@@ -106,8 +106,8 @@ export function offeredTunnelServers(
   resolved: readonly OfferedMcpServer[] = [],
 ): OfferedMcpServer[] {
   if (!deps.mcpUrlFor) return []; // nothing to offer, so the container starts no proxy
-  const sandbox = deps.sandboxMcpUrlFor && deps.sandboxServerDeclared
-    ? resolved.filter((s) => s.name.startsWith(SANDBOX_PREFIX))
+  const sandbox = deps.workspaceMcpUrlFor && deps.workspaceServerDeclared
+    ? resolved.filter((s) => s.name.startsWith(WORKSPACE_PREFIX))
     : [];
   return [
     { type: "http", name: SCOOTER_ENV, url: `tunnel://${SCOOTER_ENV}`, headers: [] },

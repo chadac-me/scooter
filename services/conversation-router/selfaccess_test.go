@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const selfNS = "agent-sandbox"
+const selfNS = "scooter"
 
 func strp(s string) *string { return &s }
 
@@ -112,22 +112,22 @@ func TestSelfRouteAllowlist(t *testing.T) {
 	}
 }
 
-func TestSandboxIDFromUsername(t *testing.T) {
+func TestWorkspaceIDFromUsername(t *testing.T) {
 	cases := []struct {
 		user, want string
 		ok         bool
 	}{
-		{"system:serviceaccount:agent-sandbox:sandbox-abc123", "abc123", true},
+		{"system:serviceaccount:scooter:sandbox-abc123", "abc123", true},
 		{"system:serviceaccount:other:sandbox-abc123", "", false},
-		{"system:serviceaccount:agent-sandbox:agent-host", "", false},
-		{"system:serviceaccount:agent-sandbox:sandbox-", "", false},
-		{"system:serviceaccount:agent-sandbox:sandbox-a/b", "", false},
+		{"system:serviceaccount:scooter:agent-host", "", false},
+		{"system:serviceaccount:scooter:sandbox-", "", false},
+		{"system:serviceaccount:scooter:sandbox-a/b", "", false},
 		{"alice", "", false},
 	}
 	for _, tc := range cases {
-		got, ok := sandboxIDFromUsername(tc.user, selfNS)
+		got, ok := workspaceIDFromUsername(tc.user, selfNS)
 		if got != tc.want || ok != tc.ok {
-			t.Errorf("sandboxIDFromUsername(%q) = %q,%v want %q,%v", tc.user, got, ok, tc.want, tc.ok)
+			t.Errorf("workspaceIDFromUsername(%q) = %q,%v want %q,%v", tc.user, got, ok, tc.want, tc.ok)
 		}
 	}
 }

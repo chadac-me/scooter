@@ -11,27 +11,27 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 
 import { withCluster, clusterTestsEnabled, type Cluster } from "../support/cluster.js";
 import { createK8sProvisioner } from "../../services/agent-host/src/session/k8sProvisioner.js";
-import type { SandboxProvisioner } from "../../services/agent-host/src/session/manager.js";
+import type { WorkspaceProvisioner } from "../../services/agent-host/src/session/manager.js";
 import type { SandboxRef } from "../../services/agent-host/src/types.js";
 
 const enabled = clusterTestsEnabled() && process.env.RUN_BROKER_TESTS === "1";
 const maybe = enabled ? describe : describe.skip;
 
-const NS = process.env.BROKER_NS ?? "agent-sandbox";
-const IMAGE = process.env.SANDBOX_IMAGE ?? "agent-sandbox-os:latest";
+const NS = process.env.BROKER_NS ?? "scooter";
+const IMAGE = process.env.WORKSPACE_IMAGE ?? "agent-workspace-os:latest";
 const SELECTOR = (id: string) => `agents.x-k8s.io/sandbox-name=conv-${id}`;
 const ready = (s: { status?: { conditions?: Array<{ type: string; status: string }> } }) =>
   !!s.status?.conditions?.some((c) => c.type === "Ready" && c.status === "True");
 
 maybe("broker credential flow (IRSA)", () => {
   let cluster: Cluster;
-  let provisioner: SandboxProvisioner;
+  let provisioner: WorkspaceProvisioner;
   let ref: SandboxRef;
   const id = "brkr01";
 
   beforeAll(async () => {
     cluster = await withCluster({ namespace: NS });
-    provisioner = createK8sProvisioner({ namespace: NS, sandboxImage: IMAGE });
+    provisioner = createK8sProvisioner({ namespace: NS, workspaceImage: IMAGE });
     ref = await provisioner.create(id);
     await cluster.waitFor("Sandbox", `conv-${id}`, ready, 180_000, NS);
   }, 240_000);

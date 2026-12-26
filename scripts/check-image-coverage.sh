@@ -29,13 +29,13 @@ echo "referenced by modules: ${#referenced[@]} | published: ${#published[@]} | b
 
 echo "modules reference an image that is never published:"
 for r in "${referenced[@]}"; do
-  # agent-sandbox-os is the sandbox image; it publishes under that exact name.
+  # agent-workspace-os is the workspace image; it publishes under that exact name.
   printf '%s\n' "${published[@]}" | grep -qx "$r" || note "$r (add it to publish-images.yml's matrix)"
 done
 [ "$fail" = 0 ] && echo "  (none)"
 
 # Compare on the attr side, since attr names differ from image names (ui-image ->
-# agent-sandbox-ui).
+# agent-ui).
 echo "published images missing from the size benchmark:"
 missing_bench=0
 while read -r img attr; do

@@ -45,7 +45,7 @@ func buildGateways(kubeCfg *rest.Config, log *slog.Logger) (main, sandbox *gatew
 			log.Error("browser identity cannot be verified on this listener, so every browser request is refused",
 				slog.String("listener", listener))
 		} else if !g.browserProof() {
-			log.Warn("browser identity is not verified on this listener: set scooter.auth.sessionCheckUrl, sandboxSessionCheckUrl or albRegion",
+			log.Warn("browser identity is not verified on this listener: set scooter.auth.sessionCheckUrl, workspaceSessionCheckUrl or albRegion",
 				slog.String("listener", listener))
 		}
 		return g
@@ -79,7 +79,7 @@ func buildGateways(kubeCfg *rest.Config, log *slog.Logger) (main, sandbox *gatew
 	}
 
 	// Sandbox hosts may sit behind an auth proxy even in alb-oidc mode.
-	sandbox = mk("sandbox", env("AUTH_SANDBOX_SESSION_CHECK_URL", mainCheck))
+	sandbox = mk("sandbox", env("AUTH_WORKSPACE_SESSION_CHECK_URL", mainCheck))
 	mode := "shadow"
 	if enforce {
 		mode = "enforce"
