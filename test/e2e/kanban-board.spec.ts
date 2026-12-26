@@ -994,7 +994,13 @@ fastOnly("the kanban broker routes are stubbed in the browser")("kanban /boards 
     await expect(lane(page, review.id).locator(card)).toHaveCount(1);
     await expect(page.getByTestId("kanban-moved-toast")).toBeVisible();
 
-    // The same with a tap outside the stages: the card stays where it is.
+    // The same with a tap outside the stages: the card stays where it is. The strip pages to
+    // the card's new stage with a smooth scroll; a touch while it moves stops the scroll instead.
+    await expect(async () => {
+      const before = (await card.boundingBox())!.x;
+      await page.waitForTimeout(150);
+      expect((await card.boundingBox())!.x).toBe(before);
+    }).toPass({ timeout: 10_000 });
     const box2 = (await card.boundingBox())!;
     await touch("touchStart", box2.x + box2.width / 2, box2.y + box2.height / 2);
     await expect(overlay).toBeVisible();

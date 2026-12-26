@@ -58,7 +58,9 @@ test("Home's My work rows, search, Starred and Recent each land on their screen 
 
   await page.getByTestId("home-starred-row").click();
   await expect(chat.input()).toBeVisible();
-  await expect(page.getByTestId("tab-bar")).toHaveCount(0);
+  // The keyboard waits for a tap, so the tab bar stays until the composer is focused.
+  await expect(chat.input()).not.toBeFocused();
+  await expect(page.getByTestId("tab-bar")).toBeVisible();
   await page.goBack();
   await expect(home).toBeVisible();
   await page.getByTestId("home-recent-row").first().click();
