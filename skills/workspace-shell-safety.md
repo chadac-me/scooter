@@ -1,5 +1,5 @@
 ---
-name: sandbox-shell-safety
+name: workspace-shell-safety
 type: knowledge
 version: 1.0.0
 triggers:
@@ -18,9 +18,9 @@ triggers:
 - times out
 ---
 
-# Running shell commands safely in this sandbox
+# Running shell commands safely in this workspace
 
-Your sandbox is a **NixOS** box, so its filesystem is shaped differently from a
+Your workspace is a **NixOS** box, so its filesystem is shaped differently from a
 normal Linux host. A few command patterns will hang or waste minutes here — this
 skill is how to avoid them.
 
