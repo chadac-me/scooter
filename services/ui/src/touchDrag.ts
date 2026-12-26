@@ -225,10 +225,32 @@ export function useTouchDrag<T>(opts: TouchDragOptions<T>): {
       if (pointerGone && t) moveTo(t.clientX, t.clientY);
     };
     const onTouchEnd = (ev: TouchEvent) => {
-      if (!pointerGone || ev.touches.length > 0) return;
+      if (ev.touches.length > 0) return;
+      // The phone's own long press (text selection, menu) cancels a finger held still: no more
+      // touch events come, so the targets stay up and the next tap picks one.
+      if (ev.type === "touchcancel" && isLifted) return strand();
+      if (!pointerGone) return;
       const t = ev.changedTouches[0];
-      if (ev.type === "touchcancel" || !t) end();
+      if (!t) end();
       else drop(t.clientX, t.clientY);
+    };
+    const strand = () => {
+      cancelAnimationFrame(frame);
+      ghost?.node.remove();
+      ghost = null;
+      setHover(null);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.addEventListener("click", onTap, true);
+    };
+    const onTap = (ev: MouseEvent) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      const target = dropTargetOf(ev.target as Element | null);
+      end();
+      if (target) optsRef.current.onDrop(optsRef.current.payload(), target);
     };
     const onBlock = (ev: Event) => ev.preventDefault();
 
@@ -244,6 +266,8 @@ export function useTouchDrag<T>(opts: TouchDragOptions<T>): {
       window.removeEventListener("touchcancel", onTouchEnd);
       window.removeEventListener("contextmenu", onBlock, true);
       window.removeEventListener("dragstart", onBlock, true);
+      window.removeEventListener("selectstart", onBlock, true);
+      window.removeEventListener("click", onTap, true);
       setHover(null);
       ghost?.node.remove();
       ghost = null;
@@ -265,9 +289,10 @@ export function useTouchDrag<T>(opts: TouchDragOptions<T>): {
     window.addEventListener("touchmove", onTouchMove, { passive: false });
     window.addEventListener("touchend", onTouchEnd);
     window.addEventListener("touchcancel", onTouchEnd);
-    // A long press would otherwise open the context menu or start a native drag.
+    // A long press would otherwise open the context menu, select text or start a native drag.
     window.addEventListener("contextmenu", onBlock, true);
     window.addEventListener("dragstart", onBlock, true);
+    window.addEventListener("selectstart", onBlock, true);
     cleanupRef.current = end;
   }, []);
 

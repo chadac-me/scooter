@@ -108,7 +108,7 @@ export function StageDropOverlay({
   // On the body: the board's own stacking context would leave the tab bar painted over it.
   return createPortal(
     <div
-      className="fixed inset-0 z-[70] flex flex-col gap-3 bg-black/45 p-3.5 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(0.875rem,env(safe-area-inset-bottom))]"
+      className="fixed inset-0 z-[70] flex flex-col gap-3 bg-black/45 select-none [-webkit-touch-callout:none] p-3.5 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(0.875rem,env(safe-area-inset-bottom))]"
       data-testid="kanban-stage-overlay"
     >
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-background shadow-2xl">

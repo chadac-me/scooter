@@ -199,8 +199,8 @@ async function filedIn(request: APIRequestContext, base: string, id: string) {
 /** Real touch input through CDP, so the browser's own pan handling is in play. */
 async function touchInput(page: Page) {
   const cdp = await page.context().newCDPSession(page);
-  return (type: "touchStart" | "touchMove" | "touchEnd", x: number, y: number) =>
-    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
+  return (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", x = 0, y = 0) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" || type === "touchCancel" ? [] : [{ x, y, id: 1 }] });
 }
 
 const lane = (page: Page, id: string) => page.locator(`[data-testid="kanban-lane"][data-column="${id}"]`);
@@ -897,6 +897,10 @@ fastOnly("the kanban broker routes are stubbed in the browser")("kanban /boards 
     await touch("touchMove", x, edge);
     await expect(lastDrop).toBeInViewport({ timeout: 10_000 });
     await shot(page, "kanban stage overlay scrolled");
+    // Still at the edge, the list scrolls on to its end; measure the box once it has stopped.
+    await expect
+      .poll(() => overlay.locator("ul").evaluate((u) => u.scrollHeight - u.clientHeight - u.scrollTop), { timeout: 10_000 })
+      .toBeLessThan(1);
     const t = (await lastDrop.boundingBox())!;
     await touch("touchMove", x, t.y + t.height / 2);
     await expect(lastDrop).toHaveAttribute("data-drop-hover", "true");
@@ -942,6 +946,66 @@ fastOnly("the kanban broker routes are stubbed in the browser")("kanban /boards 
     await expect(page.getByTestId("kanban-stage-overlay")).toHaveCount(0);
     await expect(lane(page, review.id).locator(card)).toHaveCount(1);
     await expect(card).toHaveJSProperty("draggable", true);
+  });
+
+  test("on a phone a card held still keeps the stage list open when the browser's long press cancels the touch", async ({ chat, page, request, baseURL }) => {
+    const base = baseURL ?? "http://localhost:5173";
+    const kanban = await serveKanban(page, request, base);
+    const board = await kanban.board(`e2e-board-still-${Date.now()}`);
+    const [design, , review] = board.stages;
+    await chat.open();
+    await chat.send("hold me still");
+    await chat.waitForReply(/dummy agent/i);
+    await expect.poll(() => threadId(page)).not.toBeNull();
+    const id = threadId(page)!;
+    await request.put(`${base}/conversations/${id}/folder`, { data: { folderId: design.id } });
+
+    await page.setViewportSize(PHONE);
+    await page.goto(`/boards/${board.folder}`);
+    const card = page.locator(`[data-testid="kanban-card"][data-conversation-id="${id}"]`);
+    await expect(lane(page, design.id).locator(card)).toHaveCount(1, { timeout: 20_000 });
+    const overlay = page.getByTestId("kanban-stage-overlay");
+
+    const touch = await touchInput(page);
+    const box = (await card.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await touch("touchStart", x, y);
+    await expect(overlay).toBeVisible();
+    // The finger stays put; the phone's own long press (~500 ms) now sees the list under it.
+    await page.waitForTimeout(700);
+    // It would select the text under the finger or open its menu; the drag refuses both.
+    const blocked = await page.evaluate(([px, py]) => {
+      const under = document.elementFromPoint(px, py)!;
+      return ["selectstart", "contextmenu"].map((t) => !under.dispatchEvent(new Event(t, { bubbles: true, cancelable: true })));
+    }, [x, y]);
+    expect(blocked).toEqual([true, true]);
+    // Where it wins anyway the browser cancels the touch: the list stays up rather than flashing away.
+    await touch("touchCancel");
+    await page.waitForTimeout(300);
+    await expect(overlay).toBeVisible();
+    await shot(page, "kanban held still after the browser cancels the touch");
+
+    // Then a tap on a stage moves the card there.
+    const target = overlay.getByTestId("kanban-stage-drop").nth(2);
+    const t = (await target.boundingBox())!;
+    await touch("touchStart", t.x + t.width / 2, t.y + t.height / 2);
+    await touch("touchEnd", t.x + t.width / 2, t.y + t.height / 2);
+    await expect(overlay).toHaveCount(0);
+    await expect(lane(page, review.id).locator(card)).toHaveCount(1);
+    await expect(page.getByTestId("kanban-moved-toast")).toBeVisible();
+
+    // The same with a tap outside the stages: the card stays where it is.
+    const box2 = (await card.boundingBox())!;
+    await touch("touchStart", box2.x + box2.width / 2, box2.y + box2.height / 2);
+    await expect(overlay).toBeVisible();
+    await page.waitForTimeout(700);
+    await touch("touchCancel");
+    await expect(overlay).toBeVisible();
+    const c = (await overlay.getByTestId("kanban-stage-cancel").boundingBox())!;
+    await touch("touchStart", c.x + c.width / 2, c.y + c.height / 2);
+    await touch("touchEnd", c.x + c.width / 2, c.y + c.height / 2);
+    await expect(overlay).toHaveCount(0);
+    await expect(lane(page, review.id).locator(card)).toHaveCount(1);
   });
 
   test("on a phone a touch that moves before the long press scrolls instead of lifting the card", async ({ chat, page, request, baseURL }) => {
