@@ -279,7 +279,7 @@ export function configFromEnv(): AgentHostConfig & AgentHostConfigExtra {
   return {
     port: Number(process.env.PORT ?? 8080),
     namespace: process.env.NAMESPACE ?? "agent-sandbox",
-    sandboxImage: process.env.SANDBOX_IMAGE ?? "agent-sandbox-os:latest",
+    sandboxImage: process.env.SANDBOX_IMAGE ?? "agent-workspace-os:latest",
     // An ephemeral per-pod cache of the conversations this pod serves, never the durable
     // record; STATE_PATH is the older name, still honored.
     localStatePath: process.env.LOCAL_STATE_PATH ?? process.env.STATE_PATH ?? defaultStatePath,
@@ -303,7 +303,7 @@ export function configFromEnv(): AgentHostConfig & AgentHostConfigExtra {
     model: catalog.defaultId,
     availableModels: availableIds(catalog),
     agentName: process.env.AGENT_NAME ?? "Scooter",
-    skillsDir: process.env.SKILLS_DIR ?? "/etc/agent-sandbox/skills",
+    skillsDir: process.env.SKILLS_DIR ?? "/etc/scooter/skills",
     themesDir: process.env.THEMES_DIR ?? "/etc/scooter/themes",
     blockingTools: parseBlockingTools(process.env.BLOCKING_TOOLS_JSON, (m) => hostLog.warn(m)),
     sensitiveTools: parseSensitiveTools(process.env.SENSITIVE_TOOLS_JSON, (m) => hostLog.warn(m)),
@@ -699,7 +699,7 @@ export async function main(
         // A consumer patch deep-merged onto each generated Sandbox, read fresh at create time.
         manifestOverlayConfigMap: process.env.SANDBOX_MANIFEST_OVERLAY_CONFIGMAP || undefined,
         // A ConfigMap of deployment config files mounted as a flat dir at
-        // /etc/agent-sandbox/config, so multi-line config survives the controller's
+        // /etc/scooter/config, so multi-line config survives the controller's
         // newline mangling.
         configFilesConfigMap: process.env.SCOOTER_CONFIG_FILES_CONFIGMAP || undefined,
         extraTokenAudiences: (process.env.SCOOTER_TOKEN_AUDIENCES || "")
@@ -1539,9 +1539,9 @@ export async function main(
         waitForSandbox: async (id: string, timeoutMs: number) => {
           const conv = sessions.get(id as SessionId);
           const sb = conv?.sandbox;
-          if (!sb) return "this conversation has no sandbox";
+          if (!sb) return "this conversation has no workspace";
           // Only revive() resumes it; don't poll for a pod.
-          if (conv.status === "suspended") return "this conversation is suspended, so its sandbox is stopped; it restarts with the next message";
+          if (conv.status === "suspended") return "this conversation is suspended, so its workspace is stopped; it restarts with the next message";
           return waitForSandboxPod(sb, { timeoutMs, ensureRunning: healingResume(id as SessionId, sb) });
         },
         workspace: workspaceToolsWiring,
@@ -1964,7 +1964,7 @@ export async function main(
           serverFor: (id, name) => sandboxMcpServers.get(id, name),
           podIPFor: async (id) => {
             const ref = sessions.get(id)?.sandbox;
-            if (!ref) throw new Error(`no sandbox for conversation ${id}`);
+            if (!ref) throw new Error(`no workspace for conversation ${id}`);
             return (await resolvePodTarget(ref)).podIP;
           },
           invalidate: (id) => sandboxMcpServers.invalidate(id),
@@ -2580,7 +2580,7 @@ export async function main(
             // failure.
             const headline = st.died
               ? `Background job \`${st.jobId}\` (${st.command}) was KILLED before it finished ` +
-                `(the sandbox restarted or the process was terminated). Its output stops wherever it died, ` +
+                `(the workspace restarted or the process was terminated). Its output stops wherever it died, ` +
                 `and it did NOT complete — re-run it if you still need the result.`
               : `Background job \`${st.jobId}\` (${st.command}) finished with exit code ${st.exitCode}.`;
             const body =
