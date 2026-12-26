@@ -1,5 +1,5 @@
 /**
- * The deferred-connect in-flight dedupe: the sandbox exec client connects lazily on
+ * The deferred-connect in-flight dedupe: the workspace exec client connects lazily on
  * first use, and a burst of concurrent first calls must share one in-flight connect
  * promise rather than each polling for pod readiness.
  */
@@ -7,10 +7,10 @@
 import { describe, it, expect, vi } from "vitest";
 
 import {
-  bumpSandboxEpoch,
+  bumpWorkspaceEpoch,
   createDeferredConnector,
   createEpochConnector,
-  sandboxEpoch,
+  workspaceEpoch,
 } from "../../src/exec/deferredConnect.js";
 
 describe("deferred connect — in-flight dedupe", () => {
@@ -58,27 +58,27 @@ describe("deferred connect — in-flight dedupe", () => {
 });
 
 describe("epoch connector — reconnect after a stop or restart", () => {
-  it("reuses the cached client until the sandbox's epoch is bumped, then reconnects once", async () => {
+  it("reuses the cached client until the workspace's epoch is bumped, then reconnects once", async () => {
     const ref = { namespace: "ns", name: "conv-epoch" };
     let n = 0;
     const connect = vi.fn(async () => ({ tag: `client-${++n}` }));
-    const ensure = createEpochConnector(connect, () => sandboxEpoch(ref));
+    const ensure = createEpochConnector(connect, () => workspaceEpoch(ref));
 
     expect((await ensure()).tag).toBe("client-1");
     expect((await ensure()).tag).toBe("client-1");
-    bumpSandboxEpoch(ref); // stop_sandbox / restart_sandbox under a live bridge
+    bumpWorkspaceEpoch(ref); // stop_workspace / restart_workspace under a live bridge
     expect((await ensure()).tag).toBe("client-2");
     expect((await ensure()).tag).toBe("client-2");
     expect(connect).toHaveBeenCalledTimes(2);
   });
 
-  it("a bump on one sandbox leaves another's cached client alone", async () => {
+  it("a bump on one workspace leaves another's cached client alone", async () => {
     const a = { namespace: "ns", name: "conv-a" };
     const b = { namespace: "ns", name: "conv-b" };
     const connect = vi.fn(async () => ({}));
-    const ensure = createEpochConnector(connect, () => sandboxEpoch(b));
+    const ensure = createEpochConnector(connect, () => workspaceEpoch(b));
     await ensure();
-    bumpSandboxEpoch(a);
+    bumpWorkspaceEpoch(a);
     await ensure();
     expect(connect).toHaveBeenCalledOnce();
   });

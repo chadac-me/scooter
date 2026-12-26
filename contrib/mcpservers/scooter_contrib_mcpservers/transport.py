@@ -6,8 +6,8 @@
     DELETE /user/servers/{id}
     GET    /user/catalog         the curated catalog (catalog.json)
     GET    /user/registry?q=     live search over the official MCP registry
-    GET    /servers              the conversation owner's enabled servers, for its sandbox
-    POST   /servers/status       {servers: [{name, state}], error?}, from that sandbox
+    GET    /servers              the conversation owner's enabled servers, for its workspace
+    POST   /servers/status       {servers: [{name, state}], error?}, from that workspace
     GET    /conversation/{id}/servers   the owner's servers with their last reported state
 
 The /user/* and /conversation/* routes are reached only through the /contrib-api relay,
@@ -39,7 +39,7 @@ MAX_QUERY_LEN = 100
 
 
 def parse_report(body: object) -> dict:
-    """A sandbox's status report, or HTTPException 400."""
+    """A workspace's status report, or HTTPException 400."""
     servers = body.get("servers") if isinstance(body, dict) else None
     error = body.get("error") if isinstance(body, dict) else None
     ok = (
@@ -143,18 +143,18 @@ class McpServers(Transport):
                 raise HTTPException(status_code=502, detail="the MCP registry is unreachable") from e
 
         @router.get("/servers")
-        async def sandbox_servers(identity: Identity = Depends(authed)) -> dict:
+        async def workspace_servers(identity: Identity = Depends(authed)) -> dict:
             # A shared conversation runs its owner's servers.
             access = await self.owners.access(identity.conversation_id) if self.owners else None
             if access is None or not access.owner:
                 return {"servers": []}
             enabled = await self._store().list(access.owner, enabled_only=True)
-            return {"servers": [s.sandbox_payload() for s in enabled]}
+            return {"servers": [s.workspace_payload() for s in enabled]}
 
         @router.post("/servers/status")
         async def report_status(body: dict = Body(...), identity: Identity = Depends(authed)) -> dict:
             if not identity.conversation_id or identity.relayed_user:
-                raise HTTPException(status_code=403, detail="only a sandbox reports its servers")
+                raise HTTPException(status_code=403, detail="only a workspace reports its servers")
             await self._store().save_status(identity.conversation_id, parse_report(body))
             return {"ok": True}
 
@@ -171,7 +171,7 @@ class McpServers(Transport):
                     # No args: a viewer of a shared conversation may not see them.
                     "name": srv.name, "kind": srv.kind, "spec": srv.spec, "enabled": srv.enabled,
                     "state": states.get(srv.name) if srv.enabled else None,
-                    "tool_prefix": f"mcp__sandbox-{srv.name}__",
+                    "tool_prefix": f"mcp__workspace-{srv.name}__",
                 }
                 for srv in await self._store().list(access.owner)
             ]

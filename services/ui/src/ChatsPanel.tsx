@@ -1,5 +1,5 @@
 /**
- * Chats panel: the RightPanel section listing every chat in the open conversation's sandbox
+ * Chats panel: the RightPanel section listing every chat in the open conversation's workspace
  * (the conversation, the sessions people started and the subagents agents spawned), with
  * live status, click-to-open, Stop on a child, and New session.
  */
@@ -20,7 +20,7 @@ export interface ChatsPanelViewProps {
   currentId: string | undefined;
   onOpen: (id: string) => void;
   onStop: (id: string) => void;
-  /** Absent when no session can start, e.g. while the sandbox is suspended. */
+  /** Absent when no session can start, e.g. while the workspace is suspended. */
   onNew?: () => void;
 }
 
@@ -34,7 +34,7 @@ export function ChatsPanelView({ members, currentId, onOpen, onStop, onNew }: Ch
         className="self-start"
         data-testid="chats-new-session"
         disabled={!onNew}
-        title={onNew ? "A new chat over this sandbox's files" : "Resume this conversation to start a session"}
+        title={onNew ? "A new chat over this workspace's files" : "Resume this conversation to start a session"}
         onClick={() => onNew?.()}
       >
         <Plus aria-hidden />

@@ -1,5 +1,5 @@
 # k8s deployment half: agent-broker's in-cluster roles, its impersonated user, and the
-# sandbox kubeconfig that points kubectl and helm at the forge proxy.
+# workspace kubeconfig that points kubectl and helm at the forge proxy.
 # No `pkgs`: platform.nix may be imported without one.
 { config, lib, ... }:
 
@@ -55,8 +55,8 @@ let
 in
 {
   config = lib.mkIf (cfg.broker.enable && ccfg.enable) {
-    # contrib/k8s/sandbox.nix copies it to ~/.kube/config at boot.
-    scooter.sandboxPod = lib.mkIf (names != [ ]) {
+    # contrib/k8s/workspace.nix copies it to ~/.kube/config at boot.
+    scooter.workspace.pod = lib.mkIf (names != [ ]) {
       extraVolumeMounts = [{ name = "k8s-kubeconfig"; mountPath = "/etc/scooter/k8s"; readOnly = true; }];
       extraVolumes = [{ name = "k8s-kubeconfig"; configMap.name = "agent-k8s-kubeconfig"; }];
     };

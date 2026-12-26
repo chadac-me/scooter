@@ -7,11 +7,11 @@ import { assertOnlyOffered, enabledExtensions, SCOOTER_ENV_TIMEOUT_S, tapAgentIn
 import type { ExecBackend } from "../../src/types.js";
 
 const env = { type: "http", name: "scooter-env", url: "http://127.0.0.1/mcp", headers: [] };
-const sandbox = { type: "http", name: "sandbox", url: "http://127.0.0.1/sandbox-tools-mcp", headers: [] };
+const sandbox = { type: "http", name: "workspace", url: "http://127.0.0.1/workspace-tools-mcp", headers: [] };
 const goose = { name: "goose", version: "1.60.2" };
 
 describe("enabledExtensions", () => {
-  it("lists only the offered servers, scooter-env and the sandbox tools with their timeouts", () => {
+  it("lists only the offered servers, scooter-env and the workspace tools with their timeouts", () => {
     expect(enabledExtensions([env], { server: sandbox, timeoutS: 1860 })).toEqual([
       { type: "mcp", server: env, timeout: SCOOTER_ENV_TIMEOUT_S },
       { type: "mcp", server: sandbox, timeout: 1860 },
@@ -23,7 +23,7 @@ describe("assertOnlyOffered", () => {
   const results = (...names: string[]) => ({ extensionResults: names.map((name) => ({ name, success: true })) });
 
   it("accepts a goose that loaded exactly the offered servers", () => {
-    expect(() => assertOnlyOffered(goose, results("scooter-env", "sandbox"), [env, sandbox])).not.toThrow();
+    expect(() => assertOnlyOffered(goose, results("scooter-env", "workspace"), [env, sandbox])).not.toThrow();
   });
 
   it("refuses a goose that loaded a built-in", () => {
@@ -89,10 +89,10 @@ describe("createAcpClient's goose sessions", () => {
       args: ["-e", fakeGoose(extra)],
       env: {},
       exec: {} as ExecBackend,
-      sandboxTools: { server: sandbox, timeoutS: 1860 },
+      workspaceTools: { server: sandbox, timeoutS: 1860 },
     });
 
-  it("opens a session that has only the offered servers and the sandbox tools", async () => {
+  it("opens a session that has only the offered servers and the workspace tools", async () => {
     const client = await start([]);
     await expect(client.newSession({ cwd: "/tmp", mcpServers: [env] })).resolves.toEqual({ sessionId: "s1" });
     await client.close();

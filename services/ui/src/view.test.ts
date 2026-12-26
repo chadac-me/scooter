@@ -55,7 +55,7 @@ describe("settings path parsing", () => {
   });
 
   it("does NOT treat a path merely containing 'settings' as the settings view", () => {
-    // Only a leading /settings segment routes here; /c/<id>/settings is a sandbox web-service proxy path.
+    // Only a leading /settings segment routes here; /c/<id>/settings is a workspace web-service proxy path.
     expect(parsePath("/c/abc/settings").view).toBe("chat");
   });
 });
@@ -112,7 +112,7 @@ describe("tab list and resolution", () => {
     const sections = settingsSections(settingsTabList({}));
     expect(sections.map((s) => [s.label, s.tabs.map((t) => t.id)])).toEqual([
       ["Appearance", ["appearance"]],
-      ["Sandbox Customization", ["skills", "hooks", "tasks"]],
+      ["Workspace Customization", ["skills", "hooks", "tasks"]],
       ["Integrations", ["claude"]],
     ]);
   });

@@ -79,15 +79,15 @@ async function call<T>(method: string, route: string, body?: unknown, query?: Re
   return data as T;
 }
 
-// Only the proxy sends 502/503: the sandbox or unit is down.
+// Only the proxy sends 502/503: the workspace or unit is down.
 async function reach(url: string, init?: RequestInit): Promise<Response> {
   let r: Response;
   try {
     r = await fetch(url, init);
   } catch {
-    throw new Asleep("the sandbox is not reachable");
+    throw new Asleep("the workspace is not reachable");
   }
-  if (r.status === 502 || r.status === 503) throw new Asleep(`the sandbox is asleep (${r.status})`);
+  if (r.status === 502 || r.status === 503) throw new Asleep(`the workspace is asleep (${r.status})`);
   return r;
 }
 
@@ -180,7 +180,7 @@ function send(w: Write): Promise<unknown> {
   return api.retry(w.target);
 }
 
-/** Wakes the sandbox via the proxy route the loading page polls. */
+/** Wakes the workspace via the proxy route the loading page polls. */
 async function awake(): Promise<boolean> {
   const r = await fetch(`${BASE}/__scooter_status`, { cache: "no-store" });
   // No proxy in front: just try the write.
@@ -196,7 +196,7 @@ try {
   // Blocked storage: the queue lasts only as long as the page.
 }
 
-/** Every page write goes here, so a sleeping sandbox queues it. */
+/** Every page write goes here, so a sleeping workspace queues it. */
 export const outbox = new Outbox({ send, awake, storage, key: `files-outbox:${BASE}` });
 
 export const useOutbox = () => useSyncExternalStore(outbox.subscribe, outbox.snapshot);

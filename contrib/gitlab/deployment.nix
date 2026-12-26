@@ -1,4 +1,4 @@
-# gitlab's deployment half: env that points `glab` in every sandbox pod at the forge
+# gitlab's deployment half: env that points `glab` in every workspace pod at the forge
 # proxy, and the OAuth callback URL user auth hands GitLab.
 { config, lib, ... }:
 
@@ -9,7 +9,7 @@ in
 {
   config = lib.mkIf (config.scooter.broker.enable && ccfg.enable) {
     # Placeholder token; the forge proxy swaps in the real one.
-    scooter.sandboxPod.extraEnv = [
+    scooter.workspace.pod.extraEnv = [
       { name = "GITLAB_HOST"; value = ccfg.host; }
       { name = "GITLAB_TOKEN"; value = "scooter-forge-proxy"; }
     ];

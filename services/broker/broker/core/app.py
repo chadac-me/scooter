@@ -41,7 +41,7 @@ async def _load_keyring() -> KeyRing:
         config.load_incluster_config()
     except config.ConfigException:
         config.load_kube_config()
-    return await asyncio.to_thread(load_or_create_keyring, client.CoreV1Api(), settings.sandbox_namespace)
+    return await asyncio.to_thread(load_or_create_keyring, client.CoreV1Api(), settings.workspace_namespace)
 
 
 def create_app() -> FastAPI:
@@ -121,7 +121,7 @@ def create_app() -> FastAPI:
             forge_proxy = await start_forge_proxy(
                 providers,
                 port=settings.forge_proxy_port,
-                namespace=settings.sandbox_namespace,
+                namespace=settings.workspace_namespace,
                 agent_host_url=settings.agent_host_url,
             )
             yield
@@ -178,7 +178,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=502, detail=f"agent-host list-links failed: {e}") from e
         return {"links": links}
 
-    # Who this sandbox's commits are authored by; the sandbox polls it into its git config.
+    # Who this workspace's commits are authored by; the workspace polls it into its git config.
     @app.get("/git/identity")
     async def git_identity(identity: Identity = Depends(authenticate)) -> dict:
         access = await context.owners.access(identity.conversation_id) if context.owners else None

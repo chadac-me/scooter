@@ -1,7 +1,7 @@
 /**
  * Conversation UI — session sidebar + the styled assistant-ui Thread, driven by
  * the agent-host's AG-UI stream. Messages, tool calls, and reasoning stream in
- * live as the agent works in the sandbox.
+ * live as the agent works in the workspace.
  */
 
 import { Fragment, useContext, useEffect } from "react";
@@ -27,7 +27,7 @@ import { chatPath } from "./chatRoute.js";
 import { HeaderConversationTitle } from "./HeaderConversationTitle.js";
 import { mobileNav, useDrawer, useIsPhone } from "./mobileNav.js";
 import { StartingPodLanding } from "./DeadPodLanding.js";
-import { useSandboxStatus } from "./SandboxPanel.js";
+import { useWorkspaceStatus } from "./WorkspacePanel.js";
 import { PhoneHeader } from "./PhoneHeader.js";
 import { BottomTabBar } from "./BottomTabBar.js";
 import { HomePage } from "./HomePage.js";
@@ -56,9 +56,9 @@ export function GuardedThread() {
   );
 }
 
-/** The conversation area is always the thread, even when the pod is asleep; the only other state is the spinner while a Sandbox-tab Start is in flight. */
+/** The conversation area is always the thread, even when the pod is asleep; the only other state is the spinner while a Workspace-tab Start is in flight. */
 export function ConversationArea() {
-  const { starting } = useSandboxStatus();
+  const { starting } = useWorkspaceStatus();
   if (starting) return <StartingPodLanding />;
   return (
     <>
@@ -177,8 +177,8 @@ export function App() {
                     data-testid="mobile-panel-open"
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="Toggle sandbox & approvals panel"
-                    title="Sandbox & approvals"
+                    aria-label="Toggle workspace & approvals panel"
+                    title="Workspace & approvals"
                     aria-pressed={drawer === "panel"}
                     onClick={() => mobileNav.toggle("panel")}
                     className="text-muted-foreground desk:hidden"
@@ -220,7 +220,7 @@ export function App() {
                   <ConversationArea />
                 </div>
               </main>
-              {/* Right-side tabbed panel (Sandbox, Approvals, Subagents, Shares). */}
+              {/* Right-side tabbed panel (Workspace, Approvals, Subagents, Shares). */}
               <RightPanel />
             </div>
           )}

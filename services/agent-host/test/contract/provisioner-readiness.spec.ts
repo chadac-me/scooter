@@ -1,12 +1,12 @@
 /**
- * When the systemd sandbox counts as Ready. /run is a fresh tmpfs on every boot, so until NixOS
+ * When the systemd workspace counts as Ready. /run is a fresh tmpfs on every boot, so until NixOS
  * activation links /run/current-system the image PATH has no coreutils: an exec that lands in that
  * window gets `touch: command not found`. The startup probe holds Ready back until the link exists.
  */
 
 import { describe, it, expect } from "vitest";
 
-import { ACTIVATED_PROBE, sandboxManifest } from "../../src/session/k8sProvisioner.js";
+import { ACTIVATED_PROBE, workspaceManifest } from "../../src/session/k8sProvisioner.js";
 
 type Probe = { exec?: { command?: string[] }; periodSeconds?: number; failureThreshold?: number };
 type Manifest = {
@@ -14,11 +14,11 @@ type Manifest = {
 };
 
 const sandbox = (systemdImage: boolean) =>
-  (sandboxManifest("abc", "conv-abc", "sandbox-abc", "img:latest", "ns", "aud", "10Gi", systemdImage, {}) as Manifest).spec
+  (workspaceManifest("abc", "conv-abc", "sandbox-abc", "img:latest", "ns", "aud", "10Gi", systemdImage, {}) as Manifest).spec
     .podTemplate.spec.containers[0];
 
-describe("sandboxManifest readiness", () => {
-  it("holds the systemd sandbox un-Ready until the system profile is linked", () => {
+describe("workspaceManifest readiness", () => {
+  it("holds the systemd workspace un-Ready until the system profile is linked", () => {
     const probe = sandbox(true).startupProbe;
     expect(probe?.exec?.command).toEqual([ACTIVATED_PROBE]);
     expect(ACTIVATED_PROBE.startsWith("/run/current-system/sw/bin/")).toBe(true);

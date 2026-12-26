@@ -2,7 +2,7 @@
 
 # The UI's nginx config, rendered by the image's own `render` and served for real: who may
 # frame which page. Only `/chat/<id>` may be framed, and only by that conversation's own
-# sandbox origin (or 'self' without a sandbox domain); every other UI route, by nothing.
+# workspace origin (or 'self' without a workspace domain); every other UI route, by nothing.
 # Also the /agui body limit (UPLOAD_MAX_BODY, derived from scooter.uploads).
 # Also that the image's stop signal drains open SSE streams.
 
@@ -45,12 +45,12 @@ pkgs.runCommand "ui-nginx-frame-ancestors"
   fail=0
 
   # Render as the container would, then point the writable paths at $TMPDIR.
-  serve() { # serve <name> <port> [SANDBOX_DOMAIN] [CONTRIB_MANIFEST_FILE] [UPLOAD_MAX_BODY]
+  serve() { # serve <name> <port> [WORKSPACE_DOMAIN] [CONTRIB_MANIFEST_FILE] [UPLOAD_MAX_BODY]
     local dir=$TMPDIR/$1
     mkdir -p $dir
     env -i PATH="$PATH" AGENT_HOST_URL="''${AGENT_HOST_URL:-http://127.0.0.1:1}" BROKER_URL=http://127.0.0.1:1 \
       ''${SHUTDOWN_TIMEOUT:+SHUTDOWN_TIMEOUT=$SHUTDOWN_TIMEOUT} \
-      ''${3:+SANDBOX_DOMAIN=$3} ''${4:+CONTRIB_MANIFEST_FILE=$4} ''${5:+UPLOAD_MAX_BODY=$5} \
+      ''${3:+WORKSPACE_DOMAIN=$3} ''${4:+CONTRIB_MANIFEST_FILE=$4} ''${5:+UPLOAD_MAX_BODY=$5} \
       ${conf.render} $dir/rendered.conf
     sed -e "s|pid /var/run/nginx.pid;|pid $dir/nginx.pid;|" \
         -e "s|listen 8080;|listen 127.0.0.1:$2;|" \
@@ -77,7 +77,7 @@ pkgs.runCommand "ui-nginx-frame-ancestors"
   mkdir -p $TMPDIR/mount && chmod 755 $TMPDIR $TMPDIR/mount
   echo '{"settingsTabs":{"mounted":{}}}' > $TMPDIR/mount/manifest.json && chmod 644 $TMPDIR/mount/manifest.json
   serve sandbox 18081 sbx.example.com $TMPDIR/mount/manifest.json
-  # The subpage: framed by its own sandbox origin only, however the path is spelled.
+  # The subpage: framed by its own workspace origin only, however the path is spelled.
   expect 18081 "/chat/${id}" "https://5a515e73.sbx.example.com"
   expect 18081 "/chat/${id}/" "https://5a515e73.sbx.example.com"
   expect 18081 "/chat/${id}?embed=1" "https://5a515e73.sbx.example.com"
@@ -96,7 +96,7 @@ pkgs.runCommand "ui-nginx-frame-ancestors"
   expect 18081 "/?next=/chat/${id}" "'none'"
 
   serve shared 18082
-  # Without a sandbox domain, services share the UI's origin.
+  # Without a workspace domain, services share the UI's origin.
   expect 18082 "/chat/${id}" "'self'"
   expect 18082 "/" "'none'"
 
@@ -146,7 +146,7 @@ pkgs.runCommand "ui-nginx-frame-ancestors"
   proxied GET /user-hooks
   proxied PATCH /user-hooks/h1
   proxied GET /user-skills
-  proxied GET /sandbox-sizes
+  proxied GET /workspace-sizes
   proxied GET /approval-inbox
 
   # Shell revalidates, hashed assets cache forever, missing ones 404.

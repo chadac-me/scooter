@@ -1,8 +1,8 @@
 """The card key for an agent's conversation.
 
-Cards are keyed by the sandbox key, which the board and the hooks (SA-token callers)
+Cards are keyed by the workspace key, which the board and the hooks (SA-token callers)
 already use. An MCP caller is named by its thread id instead, so the tools look its
-sandbox up on the agent-host, which answers for either form.
+workspace up on the agent-host, which answers for either form.
 """
 
 from __future__ import annotations
@@ -16,9 +16,9 @@ from scooter_broker_lib.autolink import router_headers
 logger = logging.getLogger(__name__)
 
 
-def sandbox_key(sandbox_name: str) -> str:
-    """Mirrors agent-host's sandboxKey: the Sandbox name without `conv-`."""
-    return sandbox_name.removeprefix("conv-")
+def workspace_key(workspace_name: str) -> str:
+    """Mirrors agent-host's workspaceKey: the Sandbox name without `conv-`."""
+    return workspace_name.removeprefix("conv-")
 
 
 @dataclass
@@ -27,7 +27,7 @@ class CardKeys:
     timeout: float = 10.0
     # For tests (httpx.MockTransport).
     transport: httpx.AsyncBaseTransport | None = None
-    # A conversation's sandbox never changes, so a hit is kept for good.
+    # A conversation's workspace never changes, so a hit is kept for good.
     _cache: dict[str, str] = field(default_factory=dict)
 
     async def key(self, conversation_id: str) -> str | None:
@@ -44,5 +44,5 @@ class CardKeys:
         name = (r.json().get("sandbox") or {}).get("name") or ""
         if not name:
             return None
-        self._cache[conversation_id] = key = sandbox_key(name)
+        self._cache[conversation_id] = key = workspace_key(name)
         return key

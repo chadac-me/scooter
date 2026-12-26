@@ -18,7 +18,7 @@ import {
 import { useRepositoryRuntime } from "./useRepositoryRuntime.js";
 import { toRepositorySnapshot, enrichMessagesWithImages, type RepositorySnapshot } from "./messageRepository.js";
 import { imagesFromMessage, downscaleImage, type OutboundImage } from "./imageUpload.js";
-import { filesFromMessage, SandboxFileAttachmentAdapter } from "./fileUpload.js";
+import { filesFromMessage, WorkspaceFileAttachmentAdapter } from "./fileUpload.js";
 
 import { createConversation } from "./client.js";
 import { AWAITING_ID, hasId, type MaybeConversationId } from "./conversation.js";
@@ -296,7 +296,7 @@ function ConversationRuntime({
         const scaled = await downscaleImage(`data:${raw.mimeType};base64,${raw.data}`).catch(() => raw);
         if (scaled) images.push(scaled);
       }
-      // Non-image file attachments are sent as-is for the agent-host to materialize into the sandbox.
+      // Non-image file attachments are sent as-is for the agent-host to materialize into the workspace.
       const files = filesFromMessage(message);
       if (text || images.length || files.length) {
         // Sending creates the conversation if it does not exist yet and re-points the agent at the server's id in place.
@@ -347,7 +347,7 @@ function ConversationRuntime({
 
   // The image adapter comes first so images match "image/*" and ride as vision blocks, and the wildcard file adapter catches everything else.
   const attachmentAdapter = useMemo(
-    () => new CompositeAttachmentAdapter([new SimpleImageAttachmentAdapter(), new SandboxFileAttachmentAdapter()]),
+    () => new CompositeAttachmentAdapter([new SimpleImageAttachmentAdapter(), new WorkspaceFileAttachmentAdapter()]),
     [],
   );
 

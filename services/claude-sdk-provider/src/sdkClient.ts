@@ -3,7 +3,7 @@
  * satisfies the same AcpClient interface as the goose-backed client, so the bridge,
  * SessionManager, AG-UI mapping and permission flow are shared. Claude's built-in
  * Bash/Read/Edit/Write are disabled and aliased to an in-process MCP server whose
- * tools exec via ExecBackend into the sandbox pod, while the SDK spawns the `claude`
+ * tools exec via ExecBackend into the workspace pod, while the SDK spawns the `claude`
  * CLI authenticated with CLAUDE_CODE_OAUTH_TOKEN.
  */
 
@@ -21,7 +21,7 @@ import type {
 } from "./types.js";
 import type { BlockingTool, ExecBackend, ToolHooks } from "./types.js";
 import { sdkMessageToUpdates, type SdkMessage } from "./sdkAdapter.js";
-import { createSandboxMcpServer, TOOL_ALIASES } from "./sandboxMcp.js";
+import { createWorkspaceMcpServer, WORKSPACE_SERVER_NAME, TOOL_ALIASES } from "./workspaceMcp.js";
 import { decideTool } from "./toolPolicy.js";
 import { BLOCKING_TOOL_TIMEOUT_S, blockingToolHook } from "./blockingToolHook.js";
 import { debug, debugError } from "./debug.js";
@@ -31,7 +31,7 @@ const denyTool = (reason: string) => ({
   hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason },
 });
 
-/** Hooks match sandbox tools by built-in name: `Bash`, not `mcp__sandbox__bash`. */
+/** Hooks match workspace tools by built-in name: `Bash`, not `mcp__workspace__bash`. */
 const BUILTIN_FOR: Record<string, string> = Object.fromEntries(Object.entries(TOOL_ALIASES).map(([k, v]) => [v, k]));
 export const hookToolName = (name: string): string => BUILTIN_FOR[name] ?? name;
 
@@ -57,9 +57,9 @@ export interface SdkAcpClientDeps {
   oauthToken: string;
   /** Model for query(). */
   model: string;
-  /** The ExecBackend the sandbox-routed MCP tools run through. */
+  /** The ExecBackend the workspace-routed MCP tools run through. */
   exec: ExecBackend;
-  /** The scooter-env HTTP MCP endpoint URL for this conversation; omit to run with only the sandbox tools. */
+  /** The scooter-env HTTP MCP endpoint URL for this conversation; omit to run with only the workspace tools. */
   mcpEndpointUrl?: string;
   /** Headers for `mcpEndpointUrl`, carrying the conversation token the endpoint resolves its conversation from. */
   mcpEndpointHeaders?: Record<string, string>;
@@ -184,7 +184,7 @@ function sessionMcpServers(offered: unknown[] | undefined, configured: Set<strin
 
 /** Spawn an SDK-backed AcpClient. */
 export async function createSdkAcpClient(deps: SdkAcpClientDeps): Promise<AcpClient> {
-  const { server, toolAliases, disallowedTools } = await createSandboxMcpServer(deps.exec);
+  const { server, toolAliases, disallowedTools } = await createWorkspaceMcpServer(deps.exec);
   const allowedBuiltins = [...Object.values(toolAliases), ...(deps.nativeWebSearch ? ["WebSearch"] : [])];
 
   // Lazy import so the module graph (and unit tests) load without the SDK.
@@ -226,9 +226,9 @@ export async function createSdkAcpClient(deps: SdkAcpClientDeps): Promise<AcpCli
     ...(deps.skills ? { skills: deps.skills } : {}),
     // The SDK's bundled musl `claude` cannot launch on the glibc image, so point it at the glibc CLI on PATH, overridable via CLAUDE_CODE_COMMAND.
     pathToClaudeCodeExecutable: deps.claudeCodePath ?? process.env.CLAUDE_CODE_COMMAND ?? "claude",
-    // `sandbox` routes Bash/Read/Edit/Write into the pod; `scooter-env` is the platform HTTP MCP server carrying the scheduler, chat, background-job, model-switch and resize tools.
+    // `workspace` routes Bash/Read/Edit/Write into the pod; `scooter-env` is the platform HTTP MCP server carrying the scheduler, chat, background-job, model-switch and resize tools.
     mcpServers: {
-      sandbox: server,
+      [WORKSPACE_SERVER_NAME]: server,
       ...(deps.mcpEndpointUrl
         ? {
             "scooter-env": {
@@ -362,7 +362,7 @@ export async function createSdkAcpClient(deps: SdkAcpClientDeps): Promise<AcpCli
 
     async newSession(p: NewSessionParams) {
       blockingTools = p?.blockingTools ?? {};
-      // Sandbox-declared servers arrive per session, not at construction.
+      // Workspace-declared servers arrive per session, not at construction.
       const extra = sessionMcpServers(p?.mcpServers, new Set(Object.keys(baseOptions.mcpServers as object)));
       sessionOptions = Object.keys(extra).length
         ? {
@@ -454,7 +454,7 @@ export async function createSdkAcpClient(deps: SdkAcpClientDeps): Promise<AcpCli
     },
 
     async killActiveTerminals() {
-      // Interrupting the query stops the running tool; sandbox terminals are ExecBackend handles released per call.
+      // Interrupting the query stops the running tool; workspace terminals are ExecBackend handles released per call.
       await interrupt();
     },
 

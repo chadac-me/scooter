@@ -52,8 +52,8 @@ def _ctx(
     return ToolContext(
         identity=Identity(
             conversation_id=conversation_id,
-            namespace="agent-sandbox",
-            service_account="system:serviceaccount:agent-sandbox:agent-host",
+            namespace="scooter",
+            service_account="system:serviceaccount:scooter:agent-host",
             owner=owner,
         ),
         provider=Provider(name="echo", transports=[]),
@@ -93,7 +93,7 @@ async def test_whoami_reports_the_verified_conversation():
 
 
 async def test_whoami_says_the_owner_is_unknown_rather_than_guessing():
-    """A sandbox SA name carries no owner, so the tool must not invent one."""
+    """A workspace SA name carries no owner, so the tool must not invent one."""
     out = await _fn("echo_whoami")(ctx=_ctx(owner=None))
     assert "unknown" in out
 

@@ -6,7 +6,7 @@
 
 import { describe, it, expect } from "vitest";
 
-import { createSessionManager, type SandboxProvisioner, type ConversationStore } from "../../src/session/manager.js";
+import { createSessionManager, type WorkspaceProvisioner, type ConversationStore } from "../../src/session/manager.js";
 import {
   formatDuration,
   handleConversationStatus,
@@ -18,7 +18,7 @@ import type { AguiEvent, SessionBridge } from "../../src/bridge.js";
 import type { SessionId } from "../../src/types.js";
 import type { ResolvedAuthor } from "../../src/session/authorStore.js";
 
-const fakeProvisioner = (): SandboxProvisioner => ({
+const fakeProvisioner = (): WorkspaceProvisioner => ({
   create: async (id) => ({ name: `conv-${id}`, namespace: "ns" }),
   suspend: async () => {},
   resume: async (ref) => ref,
@@ -111,7 +111,7 @@ describe("make_conversation_private", () => {
 });
 
 describe("conversation_status", () => {
-  it("reports a shared conversation and its sandbox", async () => {
+  it("reports a shared conversation and its workspace", async () => {
     const { sessions, wiring } = setup();
     await sessions.start("t", undefined, "alice");
     const out = textOf(await handleConversationStatus(wiring, "t"));

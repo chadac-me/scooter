@@ -1,4 +1,4 @@
-/** Detects in-sandbox OOM kills via the sandbox cgroup's oom_kill counter. */
+/** Detects in-workspace OOM kills via the workspace cgroup's oom_kill counter. */
 
 export const CGROUP_ROOT = "/sys/fs/cgroup";
 
@@ -20,11 +20,11 @@ export function oomLimitFn(root = CGROUP_ROOT): string {
   );
 }
 
-export const OOM_NOTE_HEAD = "OUT OF MEMORY: the sandbox hit its memory limit";
+export const OOM_NOTE_HEAD = "OUT OF MEMORY: the workspace hit its memory limit";
 const NOTE_TAIL =
   ` and the kernel OOM-killed a process while this ran, which is why it shows "Killed" or exit 137. ` +
   `This is not a flaky failure; re-running at the same size will fail again. ` +
-  `Raise memory with set_sandbox_resources, then restart_sandbox, then re-run.`;
+  `Raise memory with set_workspace_resources, then restart_workspace, then re-run.`;
 
 /** The note an agent sees when a process was OOM-killed; `limit` may be empty. */
 export function oomKillNote(limit?: string): string {

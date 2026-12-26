@@ -1,6 +1,6 @@
 /**
- * Tier 2: the sandbox image in a user-namespaced pod (hostUsers: false, procMount: Unmasked), the
- * `sandboxUserNamespace` posture. systemd PID 1 boots with SYS_ADMIN that is namespaced rather than
+ * Tier 2: the workspace image in a user-namespaced pod (hostUsers: false, procMount: Unmasked), the
+ * `workspaceUserNamespace` posture. systemd PID 1 boots with SYS_ADMIN that is namespaced rather than
  * host-wide, the overlay store mounts through the idmapped volume, and nix-sandbox-probe turns on
  * Nix's build sandbox so builds run isolated. Gated on RUN_CLUSTER_TESTS=1; needs Kubernetes >= 1.33.
  */
@@ -10,15 +10,15 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { withCluster, clusterTestsEnabled, type Cluster } from "../support/cluster.js";
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
-const NS = "agent-sandbox-test";
-const IMAGE = process.env.SANDBOX_OS_IMAGE ?? "agent-sandbox-os:latest";
+const NS = "scooter-test";
+const IMAGE = process.env.WORKSPACE_OS_IMAGE ?? "agent-workspace-os:latest";
 /** RuntimeClass for the pod; empty runs the cluster default runtime. */
-const RUNTIME_CLASS = process.env.SANDBOX_RUNTIME_CLASS ?? "crun";
+const RUNTIME_CLASS = process.env.WORKSPACE_RUNTIME_CLASS ?? "crun";
 /** Per-runtime pod name, so runs under different runtimes do not collide. */
 const POD = `nix-build-sandbox-${RUNTIME_CLASS || "default"}`;
 const SELECTOR = `app=${POD}`;
 
-maybe("sandbox image in a user-namespaced pod runs Nix builds in Nix's build sandbox", () => {
+maybe("workspace image in a user-namespaced pod runs Nix builds in Nix's build sandbox", () => {
   let cluster: Cluster;
 
   const sh = (script: string) => cluster.exec(SELECTOR, ["sh", "-c", script], NS);
@@ -35,7 +35,7 @@ maybe("sandbox image in a user-namespaced pod runs Nix builds in Nix's build san
       .apply({ apiVersion: "v1", kind: "Namespace", metadata: { name: NS } })
       .catch(() => {});
 
-    // The provisioner's systemd-sandbox shape with sandboxUserNamespace on: no `privileged`.
+    // The provisioner's systemd-sandbox shape with workspaceUserNamespace on: no `privileged`.
     await cluster.apply({
       apiVersion: "v1",
       kind: "Pod",

@@ -10,11 +10,11 @@ export const SCOOTER_ENV_TIMEOUT_S = 35 * 60;
 /** goose's `_meta.enabledExtensions`: the session's whole extension set, so no built-in loads. */
 export function enabledExtensions(
   offered: readonly OfferedServer[],
-  sandboxTools?: { server: OfferedServer; timeoutS: number },
+  workspaceTools?: { server: OfferedServer; timeoutS: number },
 ): unknown[] {
   return [
     ...offered.map((server) => (server.name === "scooter-env" ? { type: "mcp", server, timeout: SCOOTER_ENV_TIMEOUT_S } : { type: "mcp", server })),
-    ...(sandboxTools ? [{ type: "mcp", server: sandboxTools.server, timeout: sandboxTools.timeoutS }] : []),
+    ...(workspaceTools ? [{ type: "mcp", server: workspaceTools.server, timeout: workspaceTools.timeoutS }] : []),
   ];
 }
 
@@ -26,7 +26,7 @@ export function assertOnlyOffered(
 ): void {
   if (agent?.name !== "goose") return;
   const results = (meta as { extensionResults?: unknown } | null | undefined)?.extensionResults;
-  // Unreported extensions cannot be shown to stay in the sandbox.
+  // Unreported extensions cannot be shown to stay in the workspace.
   if (!Array.isArray(results)) {
     throw new Error("goose did not report its extensions; refusing the session");
   }

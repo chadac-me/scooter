@@ -1,8 +1,8 @@
-# skills' declaration: skill sources from Settings, installed into each sandbox.
+# skills' declaration: skill sources from Settings, installed into each workspace.
 {
   contribs.skills = {
     src = ./.;
-    sandbox.module = ./sandbox.nix;
+    workspace.module = ./workspace.nix;
 
     # Its own database (contrib_skills), so its Atlas history in ./sql is its own.
     db = {

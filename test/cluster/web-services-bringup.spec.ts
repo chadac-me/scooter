@@ -1,8 +1,8 @@
 /**
- * Tier 2: bringing a web service up from the browser, against a real sandbox pod. PR #799.
+ * Tier 2: bringing a web service up from the browser, against a real workspace pod. PR #799.
  *
  * Drives the production proxy, registry, wake and a real SessionManager in-process, with the
- * sandbox image's own `terminal` service, so the manifest carries the literal
+ * workspace image's own `terminal` service, so the manifest carries the literal
  * `${CONVERSATION_ID}` basePath that web-services.nix writes. The SessionManager hydrates the
  * conversation before its Sandbox exists, the state a replica the router picks can be in.
  * Gated on RUN_CLUSTER_TESTS=1 and needs the platform (Sandbox CRD + controller), so it runs under
@@ -19,18 +19,18 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { withCluster, clusterTestsEnabled, type Cluster } from "../support/cluster.js";
 import { createK8sProvisioner } from "../../services/agent-host/src/session/k8sProvisioner.js";
 import { resolvePodTarget } from "../../services/agent-host/src/exec/k8sExec.js";
-import { connectSandbox } from "../../services/agent-host/src/exec/sandboxExec.js";
+import { connectWorkspace } from "../../services/agent-host/src/exec/workspaceExec.js";
 import { createWake, createWebServiceProxy } from "../../services/agent-host/src/proxy/webServiceProxy.js";
 import { ANONYMOUS_USER } from "../../services/agent-host/src/auth/identity.js";
 import { createWebServiceRegistry } from "../../services/agent-host/src/proxy/webServiceRegistry.js";
-import { createSessionManager, type SandboxProvisioner, type SessionManager } from "../../services/agent-host/src/session/manager.js";
+import { createSessionManager, type WorkspaceProvisioner, type SessionManager } from "../../services/agent-host/src/session/manager.js";
 import { createFileConversationStore } from "../../services/agent-host/src/session/fileStore.js";
 import type { ConversationRecord } from "../../services/agent-host/src/session/conversationRegistry.js";
 import type { SandboxRef, SessionId } from "../../services/agent-host/src/types.js";
 
 const maybe = clusterTestsEnabled() ? describe : describe.skip;
-const NS = "agent-sandbox-test";
-const IMAGE = process.env.SANDBOX_IMAGE ?? "agent-sandbox-os:latest";
+const NS = "scooter-test";
+const IMAGE = process.env.WORKSPACE_IMAGE ?? "agent-workspace-os:latest";
 const SELF = "agent-host-test";
 type SandboxStatus = {
   status?: { conditions?: Array<{ type: string; status: string; reason?: string; message?: string }> };
@@ -46,7 +46,7 @@ maybe("web-service bring-up from the browser (real pod)", () => {
   const id = "wsbringup01";
   const base = `/c/${id}/terminal`;
   let cluster: Cluster;
-  let provisioner: SandboxProvisioner;
+  let provisioner: WorkspaceProvisioner;
   let sessions: SessionManager;
   let ref: SandboxRef;
   let stateDir: string;
@@ -55,7 +55,7 @@ maybe("web-service bring-up from the browser (real pod)", () => {
 
   beforeAll(async () => {
     cluster = await withCluster({ installController: true, namespace: NS });
-    provisioner = createK8sProvisioner({ namespace: NS, sandboxImage: IMAGE });
+    provisioner = createK8sProvisioner({ namespace: NS, workspaceImage: IMAGE });
     stateDir = mkdtempSync(join(tmpdir(), "ws-bringup-"));
 
     const record: ConversationRecord = {
@@ -82,8 +82,8 @@ maybe("web-service bring-up from the browser (real pod)", () => {
 
     // Wired as index.ts wires it.
     const registry = createWebServiceRegistry({
-      sandboxFor: (cid) => sessions.get(cid as SessionId)?.sandbox,
-      connect: (r) => connectSandbox(r),
+      workspaceFor: (cid) => sessions.get(cid as SessionId)?.sandbox,
+      connect: (r) => connectWorkspace(r),
     });
     const proxy = createWebServiceProxy({
       sessions,
@@ -107,7 +107,7 @@ maybe("web-service bring-up from the browser (real pod)", () => {
     if (stateDir) rmSync(stateDir, { recursive: true, force: true });
   });
 
-  it("a replica that hydrated mid-create still sees the running sandbox", async () => {
+  it("a replica that hydrated mid-create still sees the running workspace", async () => {
     // Without the refresh the placeholder reads as an asleep pod and the poll never leaves "sandbox".
     const s = await status(port, base);
     expect(s.phase).toBe("service");
@@ -130,7 +130,7 @@ maybe("web-service bring-up from the browser (real pod)", () => {
     expect(app.body).not.toContain("__scooter_status");
   }, 300_000);
 
-  it("opening a service on a suspended sandbox wakes it", async () => {
+  it("opening a service on a suspended workspace wakes it", async () => {
     await provisioner.suspend(ref);
     await cluster.waitFor("Sandbox", `conv-${id}`, suspendedP, 120_000, NS);
     // Past the refresh throttle, so the navigation sees the suspend.

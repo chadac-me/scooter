@@ -1,5 +1,5 @@
 # spinnaker's deployment half: mount the session Secret into the broker and tell
-# the sandbox where Gate is.
+# the workspace where Gate is.
 { config, lib, ... }:
 
 let
@@ -21,7 +21,7 @@ in
     scooter.broker.extraVolumeMounts = [
       { name = "spinnaker-session"; mountPath = "/var/run/scooter/spinnaker"; readOnly = true; }
     ];
-    scooter.sandboxPod.extraEnv = [
+    scooter.workspace.pod.extraEnv = [
       { name = "SPINNAKER_GATE_URL"; value = lib.removeSuffix "/" ccfg.gateUrl; }
     ];
   };

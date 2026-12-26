@@ -1,8 +1,8 @@
-# mcpservers' declaration: MCP servers listed in Settings, started in each sandbox.
+# mcpservers' declaration: MCP servers listed in Settings, started in each workspace.
 {
   contribs.mcpservers = {
     src = ./.;
-    sandbox.module = ./sandbox.nix;
+    workspace.module = ./workspace.nix;
 
     # Its own database, contrib_mcpservers, with migrations in ./sql.
     db = {

@@ -9,11 +9,11 @@ import (
 	"time"
 )
 
-const selfNS = "agent-sandbox"
+const selfNS = "scooter"
 
 func strp(s string) *string { return &s }
 
-// selfFixture: sandbox "abc123" runs conversation "conv-1" (and subagent "sub-1"); "conv-2" belongs to another sandbox.
+// selfFixture: workspace "abc123" runs conversation "conv-1" (and subagent "sub-1"); "conv-2" belongs to another workspace.
 func selfFixture(t *testing.T) (*selfAccess, *int, *http.Request) {
 	t.Helper()
 	reviews := 0
@@ -112,22 +112,22 @@ func TestSelfRouteAllowlist(t *testing.T) {
 	}
 }
 
-func TestSandboxIDFromUsername(t *testing.T) {
+func TestWorkspaceIDFromUsername(t *testing.T) {
 	cases := []struct {
 		user, want string
 		ok         bool
 	}{
-		{"system:serviceaccount:agent-sandbox:sandbox-abc123", "abc123", true},
+		{"system:serviceaccount:scooter:sandbox-abc123", "abc123", true},
 		{"system:serviceaccount:other:sandbox-abc123", "", false},
-		{"system:serviceaccount:agent-sandbox:agent-host", "", false},
-		{"system:serviceaccount:agent-sandbox:sandbox-", "", false},
-		{"system:serviceaccount:agent-sandbox:sandbox-a/b", "", false},
+		{"system:serviceaccount:scooter:agent-host", "", false},
+		{"system:serviceaccount:scooter:sandbox-", "", false},
+		{"system:serviceaccount:scooter:sandbox-a/b", "", false},
 		{"alice", "", false},
 	}
 	for _, tc := range cases {
-		got, ok := sandboxIDFromUsername(tc.user, selfNS)
+		got, ok := workspaceIDFromUsername(tc.user, selfNS)
 		if got != tc.want || ok != tc.ok {
-			t.Errorf("sandboxIDFromUsername(%q) = %q,%v want %q,%v", tc.user, got, ok, tc.want, tc.ok)
+			t.Errorf("workspaceIDFromUsername(%q) = %q,%v want %q,%v", tc.user, got, ok, tc.want, tc.ok)
 		}
 	}
 }
@@ -185,8 +185,8 @@ func TestSelfAccessRejections(t *testing.T) {
 		{"no token", "GET", "/conversations/conv-1/events", "", http.StatusUnauthorized},
 		{"bad token", "GET", "/conversations/conv-1/events", "nope", http.StatusForbidden},
 		{"other namespace", "GET", "/conversations/conv-1/events", "other-ns", http.StatusForbidden},
-		{"not a sandbox SA", "GET", "/conversations/conv-1/events", "not-sandbox", http.StatusForbidden},
-		{"another sandbox's conversation", "GET", "/conversations/conv-2/events", "good", http.StatusForbidden},
+		{"not a workspace SA", "GET", "/conversations/conv-1/events", "not-sandbox", http.StatusForbidden},
+		{"another workspace's conversation", "GET", "/conversations/conv-2/events", "good", http.StatusForbidden},
 		{"unknown conversation", "GET", "/conversations/nope/events", "good", http.StatusForbidden},
 		{"sandbox_ref not yet written", "GET", "/conversations/conv-3/events", "good", http.StatusForbidden},
 		{"route not allowed", "POST", "/conversations/conv-1/permission/t1", "good", http.StatusNotFound},

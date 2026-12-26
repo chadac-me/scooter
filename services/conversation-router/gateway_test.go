@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	gwNS       = "agent-sandbox"
+	gwNS       = "scooter"
 	gwBroker   = "system:serviceaccount:" + gwNS + ":agent-broker"
 	gwWebhooks = "system:serviceaccount:" + gwNS + ":agent-webhooks"
 )
@@ -379,14 +379,14 @@ func TestGatewayLogsLegacyAudienceOncePerCaller(t *testing.T) {
 	}
 }
 
-func TestSandboxGatewayIgnoresAuthorization(t *testing.T) {
+func TestWorkspaceGatewayIgnoresAuthorization(t *testing.T) {
 	status, calls := 0, int32(0)
 	g, _ := testGateway(t, authProxy(t, &status, &calls).URL)
 	g.services, g.legacy = nil, nil
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	r.Header.Set("Authorization", "Bearer scooter-router:"+gwBroker)
 	if _, err := g.authenticate(context.Background(), r); !errors.Is(err, errNoCredentials) {
-		t.Fatalf("a sandbox host must need a session, got %v", err)
+		t.Fatalf("a workspace host must need a session, got %v", err)
 	}
 }
 
@@ -492,7 +492,7 @@ func TestGatewayEnforceWithoutBrowserProofFailsClosed(t *testing.T) {
 	}
 }
 
-func TestAlbModeSandboxProvesSessions(t *testing.T) {
+func TestAlbModeWorkspaceProvesSessions(t *testing.T) {
 	status, calls := 0, int32(0)
 	g, _ := testGateway(t, authProxy(t, &status, &calls).URL)
 	g.identity = identityConfig{mode: "alb-oidc", albIdentityHeader: "x-amzn-oidc-identity", albDataHeader: "x-amzn-oidc-data"}
@@ -529,28 +529,28 @@ func TestBuildGatewaysPicksProofPerListener(t *testing.T) {
 	cfg := &rest.Config{Host: "https://127.0.0.1:1"}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cases := []struct {
-		name, mode, check, sandboxCheck string
-		mainSession, sandboxSession     bool
+		name, mode, check, workspaceCheck string
+		mainSession, workspaceSession     bool
 	}{
 		{"header inherits", "header", "http://proxy/oauth2/auth", "", true, true},
 		{"header override", "header", "http://proxy/oauth2/auth", "http://sbx/oauth2/auth", true, true},
 		{"alb ignores main check", "alb-oidc", "http://proxy/oauth2/auth", "", false, false},
-		{"alb sandbox check", "alb-oidc", "", "http://sbx/oauth2/auth", false, true},
+		{"alb workspace check", "alb-oidc", "", "http://sbx/oauth2/auth", false, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Setenv("AUTH_MODE", c.mode)
 			t.Setenv("AUTH_ALB_REGION", "us-east-1")
 			t.Setenv("AUTH_SESSION_CHECK_URL", c.check)
-			t.Setenv("AUTH_SANDBOX_SESSION_CHECK_URL", c.sandboxCheck)
+			t.Setenv("AUTH_WORKSPACE_SESSION_CHECK_URL", c.workspaceCheck)
 			main, sandbox := buildGateways(cfg, log)
-			if (main.session != nil) != c.mainSession || (sandbox.session != nil) != c.sandboxSession {
+			if (main.session != nil) != c.mainSession || (sandbox.session != nil) != c.workspaceSession {
 				t.Fatalf("main session %v, sandbox session %v", main.session != nil, sandbox.session != nil)
 			}
 			if !main.browserProof() || !sandbox.browserProof() {
 				t.Fatal("a listener has no browser proof")
 			}
-			if c.sandboxCheck != "" && sandbox.session.url != c.sandboxCheck {
+			if c.workspaceCheck != "" && sandbox.session.url != c.workspaceCheck {
 				t.Fatalf("sandbox checks %q", sandbox.session.url)
 			}
 		})

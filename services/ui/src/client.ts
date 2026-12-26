@@ -1,7 +1,7 @@
 /**
  * The agent-host HTTP client: an @ag-ui/client HttpAgent against POST /agui plus
  * typed fetch helpers for the management API (conversations, models, links, web
- * services, sandbox sizing, scheduled tasks, remote agents).
+ * services, workspace sizing, scheduled tasks, remote agents).
  */
 
 import { HttpAgent } from "@ag-ui/client";
@@ -27,7 +27,7 @@ export interface ConversationView {
   id: string;
   threadId: string;
   title: string;
-  /** Sandbox lifecycle state, where "failed" is terminal with no pod. */
+  /** Workspace lifecycle state, where "failed" is terminal with no pod. */
   status: "running" | "suspended" | "failed" | "ended";
   createdAt: number;
   lastActivityAt: number;
@@ -75,14 +75,14 @@ export interface ConversationLink {
   state?: string;
 }
 
-/** A web service running in the conversation's sandbox, reverse-proxied at /c/<id>/<name>/. */
+/** A web service running in the conversation's workspace, reverse-proxied at /c/<id>/<name>/. */
 export interface WebService {
   name: string;
   displayName: string;
   /** Path to open the service in the browser (under the full threadId). */
   url: string;
   running: boolean;
-  /** Advisory sentence naming the gap when this service declares more resources than the sandbox caps at. */
+  /** Advisory sentence naming the gap when this service declares more resources than the workspace caps at. */
   fit?: string;
   /** The same gap in a few words for the service card, present exactly when `fit` is. */
   fitShort?: string;
@@ -192,7 +192,7 @@ export async function createConversation(
   }
 }
 
-/** Start a person-driven session in a conversation's sandbox, returning its id or the error. */
+/** Start a person-driven session in a conversation's workspace, returning its id or the error. */
 export async function createSession(
   config: AgentHostConfig,
   parentId: string,
@@ -214,7 +214,7 @@ export async function createSession(
   }
 }
 
-/** Resume a suspended sandbox pod, returning the conversation's new status or null on failure. */
+/** Resume a suspended workspace pod, returning the conversation's new status or null on failure. */
 export async function resumeConversation(
   config: AgentHostConfig,
   conversationId: string,
@@ -420,8 +420,8 @@ export interface ResourceQuantity {
   gpu?: number;
 }
 
-/** The sandbox's resource allotment. */
-export interface SandboxResources {
+/** The workspace's resource allotment. */
+export interface WorkspaceResources {
   requests?: ResourceQuantity;
   limits?: ResourceQuantity;
 }
@@ -432,15 +432,15 @@ export interface WorkspaceVolume {
   capacity?: string;
 }
 
-/** Fetch the conversation's sandbox resource allotment, or null when unavailable. */
-export async function loadSandboxResources(
+/** Fetch the conversation's workspace resource allotment, or null when unavailable. */
+export async function loadWorkspaceResources(
   config: AgentHostConfig,
   conversationId: string,
-): Promise<SandboxResources | null> {
-  return (await loadSandboxInfo(config, conversationId)).resources;
+): Promise<WorkspaceResources | null> {
+  return (await loadWorkspaceInfo(config, conversationId)).resources;
 }
 
-/** What a sandbox restart would pick up. */
+/** What a workspace restart would pick up. */
 export interface PendingRestart {
   image?: { from: string; to: string };
   size?: boolean;
@@ -449,11 +449,11 @@ export interface PendingRestart {
   template?: string[];
 }
 
-/** Sandbox size, workspace volume and pending restart; nulls on failure. */
-export async function loadSandboxInfo(
+/** Workspace size, workspace volume and pending restart; nulls on failure. */
+export async function loadWorkspaceInfo(
   config: AgentHostConfig,
   conversationId: string,
-): Promise<{ resources: SandboxResources | null; pendingRestart: PendingRestart | null; workspace: WorkspaceVolume | null }> {
+): Promise<{ resources: WorkspaceResources | null; pendingRestart: PendingRestart | null; workspace: WorkspaceVolume | null }> {
   try {
     const res = await fetch(
       `${config.baseUrl.replace(/\/$/, "")}/conversations/${encodeURIComponent(conversationId)}/resources`,
@@ -461,7 +461,7 @@ export async function loadSandboxInfo(
     );
     if (!res.ok) return { resources: null, pendingRestart: null, workspace: null };
     const body = (await res.json()) as {
-      resources?: SandboxResources | null;
+      resources?: WorkspaceResources | null;
       pendingRestart?: PendingRestart | null;
       workspace?: WorkspaceVolume | null;
     };
@@ -471,12 +471,12 @@ export async function loadSandboxInfo(
   }
 }
 
-/** Restarts the sandbox; returns null or the error. */
-export async function restartSandbox(config: AgentHostConfig, conversationId: string): Promise<string | null> {
+/** Restarts the workspace; returns null or the error. */
+export async function restartWorkspace(config: AgentHostConfig, conversationId: string): Promise<string | null> {
   return postForError(config, `/conversations/${encodeURIComponent(conversationId)}/restart`);
 }
 
-/** Suspends the sandbox; returns null or the error. */
+/** Suspends the workspace; returns null or the error. */
 export async function suspendConversation(config: AgentHostConfig, conversationId: string): Promise<string | null> {
   return postForError(config, `/conversations/${encodeURIComponent(conversationId)}/suspend`);
 }
@@ -496,7 +496,7 @@ async function postForError(config: AgentHostConfig, path: string): Promise<stri
 }
 
 /** One named size preset from the deployment's kubenix table. */
-export interface SandboxSizePreset {
+export interface WorkspaceSizePreset {
   cpu: string;
   memory: string;
   gpu?: number;
@@ -505,28 +505,28 @@ export interface SandboxSizePreset {
 }
 
 /** The deployment's size presets and which one is the default; an empty map hides the picker. */
-export interface SandboxSizes {
-  sizes: Record<string, SandboxSizePreset>;
+export interface WorkspaceSizes {
+  sizes: Record<string, WorkspaceSizePreset>;
   default: string | null;
 }
 
-/** Fetch the deployment's named sandbox size presets, empty on error. */
-export async function loadSandboxSizes(config: AgentHostConfig): Promise<SandboxSizes> {
-  const empty: SandboxSizes = { sizes: {}, default: null };
+/** Fetch the deployment's named workspace size presets, empty on error. */
+export async function loadWorkspaceSizes(config: AgentHostConfig): Promise<WorkspaceSizes> {
+  const empty: WorkspaceSizes = { sizes: {}, default: null };
   try {
-    const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/sandbox-sizes`, {
+    const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/workspace-sizes`, {
       headers: config.token ? { Authorization: `Bearer ${config.token}` } : undefined,
     });
     if (!res.ok) return empty;
-    const body = (await res.json()) as Partial<SandboxSizes>;
+    const body = (await res.json()) as Partial<WorkspaceSizes>;
     return { sizes: body.sizes ?? {}, default: body.default ?? null };
   } catch {
     return empty;
   }
 }
 
-/** Record a size preset for this conversation (effective on the next sandbox restart), resolving to null or the server's error message. */
-export async function setSandboxSize(
+/** Record a size preset for this conversation (effective on the next workspace restart), resolving to null or the server's error message. */
+export async function setWorkspaceSize(
   config: AgentHostConfig,
   conversationId: string,
   size: string,

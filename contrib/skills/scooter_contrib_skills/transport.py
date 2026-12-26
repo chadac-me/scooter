@@ -4,7 +4,7 @@
     POST   /user/sources         {kind, spec, skills?, enabled?}
     PATCH  /user/sources/{id}    {kind?, spec?, skills?, enabled?}
     DELETE /user/sources/{id}
-    GET    /sources              the conversation owner's enabled sources, for its sandbox
+    GET    /sources              the conversation owner's enabled sources, for its workspace
 
 The /user/* routes are reached only through the /contrib-api relay, which names the
 user (scooter_broker_lib.user.user_identity); every query is scoped to that user.
@@ -89,12 +89,12 @@ class SkillSources(Transport):
             return {"deleted": source_id}
 
         @router.get("/sources")
-        async def sandbox_sources(identity: Identity = Depends(authed)) -> dict:
+        async def workspace_sources(identity: Identity = Depends(authed)) -> dict:
             # Like personal skills, a shared conversation still gets its owner's.
             access = await self.owners.access(identity.conversation_id) if self.owners else None
             if access is None or not access.owner:
                 return {"sources": []}
             enabled = await self._store().list(access.owner, enabled_only=True)
-            return {"sources": [s.sandbox_payload() for s in enabled]}
+            return {"sources": [s.workspace_payload() for s in enabled]}
 
         return router

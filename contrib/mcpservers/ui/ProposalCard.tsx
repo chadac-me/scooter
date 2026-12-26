@@ -56,7 +56,7 @@ export default function ProposalCard({ message, data, view, options, blocked, bu
         {p.summary}
       </blockquote>
       <div className="space-y-1">
-        <p className="text-xs text-muted-foreground">{p.action === "remove" ? "Stops running:" : "Will run in each of your sandboxes:"}</p>
+        <p className="text-xs text-muted-foreground">{p.action === "remove" ? "Stops running:" : "Will run in each of your workspaces:"}</p>
         <pre
           className="overflow-x-auto whitespace-pre-wrap break-all rounded-md border bg-background px-3 py-2 font-mono text-xs"
           data-testid="mcpservers-proposal-command"
@@ -78,7 +78,7 @@ export default function ProposalCard({ message, data, view, options, blocked, bu
         </div>
       )}
       <p className="text-xs text-muted-foreground">
-        Your own servers from MCP servers in Settings, started in every sandbox of yours; not this sandbox's
+        Your own servers from MCP servers in Settings, started in every workspace of yours; not this workspace's
         or the deployment's. Nothing changes unless you approve.
       </p>
       <div className={cn("flex gap-2", detail ? "flex-row-reverse justify-start" : "flex-col")}>

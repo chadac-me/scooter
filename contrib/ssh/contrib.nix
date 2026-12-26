@@ -1,12 +1,12 @@
-# ssh's declaration: a per-user SSH key the broker holds. The sandbox's ssh-agent
+# ssh's declaration: a per-user SSH key the broker holds. The workspace's ssh-agent
 # forwards to it, so `ssh` and git over ssh:// authenticate as the user in their
-# private conversations, and the key never enters a sandbox.
+# private conversations, and the key never enters a workspace.
 { ... }:
 
 {
   contribs.ssh = {
     src = ./.;
-    sandbox.module = ./sandbox.nix;
+    workspace.module = ./workspace.nix;
 
     # Its own database (contrib_ssh), so its Atlas history in ./sql is its own.
     db = {

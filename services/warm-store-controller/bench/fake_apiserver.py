@@ -7,10 +7,10 @@ import json
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-NS = "agent-sandbox"
+NS = "scooter"
 TAG = "bench-tag"
 POOL_CLASS = "pool"
-SANDBOX = "conv-bench"
+WORKSPACE = "conv-bench"
 NODES = ["n1", "n2", "n3"]
 STAMP = "2026-10-01T00:00:00Z"
 
@@ -33,7 +33,7 @@ def _meta(name: str, i: int, **extra) -> dict:
 
 
 def cluster(n: int) -> dict[str, list[dict]]:
-    """Half pool PVs, half workspace PVs pinning sandboxes."""
+    """Half pool PVs, half workspace PVs pinning workspaces."""
     pvs, pvcs, sandboxes = [], [], []
     for i in range(n):
         node = NODES[i % len(NODES)]
@@ -78,7 +78,7 @@ def cluster(n: int) -> dict[str, list[dict]]:
             "status": {"phase": "Bound" if claim else "Available"},
         })
     pvcs.append({
-        "metadata": _meta(f"scooter-rw-{SANDBOX}", n, namespace=NS),
+        "metadata": _meta(f"scooter-rw-{WORKSPACE}", n, namespace=NS),
         "spec": {"storageClassName": POOL_CLASS},
         "status": {"phase": "Pending"},
     })

@@ -1,7 +1,7 @@
 ---
 name: scooter-jupyter
 description: >-
-  Jupyter notebooks in this sandbox: the `jupyter` web service (JupyterLab with
+  Jupyter notebooks in this workspace: the `jupyter` web service (JupyterLab with
   this chat in its sidebar) and how to edit and run the user's open notebooks
   live through the jupyter MCP server. Use when the user wants a Jupyter
   notebook, asks you to work in their open .ipynb, or a notebook needs a package.
@@ -10,7 +10,7 @@ description: >-
 
 # Jupyter in Scooter
 
-Your sandbox can serve **JupyterLab** to the user as the `jupyter` web service.
+Your workspace can serve **JupyterLab** to the user as the `jupyter` web service.
 This conversation sits in lab's left sidebar, so the user can ask you for changes
 without leaving it. Real-time collaboration is on: a cell you edit or run shows
 up in the user's open tab as it happens, and theirs reach you the same way.
@@ -28,13 +28,13 @@ Starting it also starts the `jupyter` MCP server. Notebooks live in `/workspace`
 
 ## 2. Drive notebooks through the MCP tools
 
-Use the `mcp__sandbox-jupyter__*` tools: `use_notebook`, `read_notebook`,
+Use the `mcp__workspace-jupyter__*` tools: `use_notebook`, `read_notebook`,
 `insert_cell`, `overwrite_cell_source`, `execute_cell`,
 `insert_execute_code_cell`, `delete_cell` and the rest. They edit the live
 collaborative document, so the user sees each change.
 
 **Attach to the user's kernel.** `use_notebook` joins the kernel of the open
-tab only if the notebook has a session already. If it answers "No active sandbox
+tab only if the notebook has a session already. If it answers "No active workspace
 or Jupyter session was found", it will start a kernel of its own on first run,
 and that kernel never gets the notebook's packages. Once the user has the
 notebook open, call `unuse_notebook` and then `use_notebook` again. It should

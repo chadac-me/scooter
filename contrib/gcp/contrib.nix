@@ -1,4 +1,4 @@
-# What gcp is; its deployment half is ./deployment.nix and its sandbox half ./sandbox.nix.
+# What gcp is; its deployment half is ./deployment.nix and its workspace half ./workspace.nix.
 { lib, ... }:
 let
   clib = import ../lib.nix { inherit lib; };
@@ -15,8 +15,8 @@ in
 
         With a key, the broker's forge proxy intercepts the Google Cloud API hosts
         and injects a short-lived token minted from it, so `gcloud`, `terraform`
-        and `curl` in the sandbox work against the real hostnames while the
-        sandbox holds only a placeholder. The service account's IAM roles are
+        and `curl` in the workspace work against the real hostnames while the
+        workspace holds only a placeholder. The service account's IAM roles are
         what the agent may do.
       '';
     };
@@ -25,7 +25,7 @@ in
       type = lib.types.str;
       default = "";
       example = "my-project";
-      description = "Default project for gcloud and terraform in the sandbox; empty sets none.";
+      description = "Default project for gcloud and terraform in the workspace; empty sets none.";
     };
 
     options.scopes = lib.mkOption {
@@ -81,7 +81,7 @@ in
           GCP_FORGE_POLICY = lib.mkIf (config.forgePolicy != "") config.forgePolicy;
         };
       };
-      sandbox.module = ./sandbox.nix;
+      workspace.module = ./workspace.nix;
       skills."scooter-gcp.md" = ./skills/scooter-gcp.md;
     };
   };

@@ -46,8 +46,8 @@ const withResources = (resources: Obj): Obj => ({
 
 const provisioner = (kc: never, extra: Obj = {}) =>
   createK8sProvisioner({
-    namespace: "agent-sandbox",
-    sandboxImage: "img",
+    namespace: "scooter",
+    workspaceImage: "img",
     kubeConfig: kc,
     sizePresetsJson: JSON.stringify({
       small: { cpu: "1", memory: "2Gi" },
@@ -140,14 +140,14 @@ describe("k8sProvisioner size — the CR is the store", () => {
     expect(creates.some((c) => c.body?.metadata?.name === "sandbox-abc")).toBe(true);
   });
 
-  it("gives the sandbox its own services origin only when sandbox origins are configured", async () => {
+  it("gives the workspace its own services origin only when workspace origins are configured", async () => {
     const envOf = async (extra: Obj, thread: string) => {
       const { kc, creates } = fakeKc({ cr: null });
       await provisioner(kc, extra).setSize("abc", { size: "small" }, thread);
       const sandbox = creates.find((c) => c.plural === "sandboxes")!;
       return Object.fromEntries(sandbox.body.spec.podTemplate.spec.containers[0].env.map((e: Obj) => [e.name, e.value]));
     };
-    const origins = { sandboxOrigins: { domain: "scooter.example.com", scheme: "https" } };
+    const origins = { workspaceOrigins: { domain: "scooter.example.com", scheme: "https" } };
     const id = "5a515e73-860b-49ba-bc3f-6ff8d5fda5ff";
     expect((await envOf(origins, id)).SCOOTER_SERVICES_ORIGIN).toBe("https://5a515e73.scooter.example.com");
     expect((await envOf({}, id)).SCOOTER_SERVICES_ORIGIN).toBeUndefined();
@@ -164,7 +164,7 @@ describe("k8sProvisioner size — the CR is the store", () => {
 
   it("reports NO presets (rather than throwing) when the deployment configures none", () => {
     const { kc } = fakeKc({});
-    const p = createK8sProvisioner({ namespace: "agent-sandbox", sandboxImage: "img", kubeConfig: kc });
+    const p = createK8sProvisioner({ namespace: "scooter", workspaceImage: "img", kubeConfig: kc });
     expect(p.getSizes()).toEqual({ sizes: {}, default: null });
   });
 });

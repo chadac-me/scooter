@@ -1,5 +1,5 @@
 /**
- * A contrib reaches the sandbox pod through the manifest-overlay seam, so the
+ * A contrib reaches the workspace pod through the manifest-overlay seam, so the
  * provisioner knows no integration by name. The overlay modules/platform.nix renders
  * must land its volume, mount and env in the pod, and a deployment's own patch wins a
  * name collision.
@@ -7,8 +7,8 @@
 
 import { describe, it, expect } from "vitest";
 
-import { sandboxManifest } from "../../src/session/k8sProvisioner.js";
-import { deepMerge } from "../../src/session/sandboxOverlay.js";
+import { workspaceManifest } from "../../src/session/k8sProvisioner.js";
+import { deepMerge } from "../../src/session/workspaceOverlay.js";
 
 interface Manifest {
   spec: {
@@ -24,7 +24,7 @@ interface Manifest {
   };
 }
 
-/** aws's parts in the overlay shape modules/platform.nix renders from `scooter.sandboxPod.*`. */
+/** aws's parts in the overlay shape modules/platform.nix renders from `scooter.workspace.pod.*`. */
 const AWS_OVERLAY = {
   spec: {
     podTemplate: {
@@ -32,9 +32,9 @@ const AWS_OVERLAY = {
         containers: [
           {
             name: "sandbox",
-            env: [{ name: "AWS_ACCOUNTS_FILE", value: "/etc/agent-sandbox/aws/accounts.json" }],
+            env: [{ name: "AWS_ACCOUNTS_FILE", value: "/etc/scooter/aws/accounts.json" }],
             volumeMounts: [
-              { name: "aws-accounts", mountPath: "/etc/agent-sandbox/aws", readOnly: true },
+              { name: "aws-accounts", mountPath: "/etc/scooter/aws", readOnly: true },
             ],
           },
         ],
@@ -45,7 +45,7 @@ const AWS_OVERLAY = {
 };
 
 const render = (deploy: Record<string, unknown> = {}) =>
-  sandboxManifest("abc", "conv-abc", "sandbox-abc", "img:latest", "ns", "aud", "10Gi", true, {
+  workspaceManifest("abc", "conv-abc", "sandbox-abc", "img:latest", "ns", "aud", "10Gi", true, {
     extraEnv: [{ name: "CONVERSATION_ID", value: "conv-abc" }],
     ...deploy,
   }) as Manifest;
@@ -54,13 +54,13 @@ const ctr = (m: Manifest) => m.spec.podTemplate.spec.containers[0];
 const named = (xs: Array<{ name: string }> | undefined, n: string) =>
   (xs ?? []).filter((x) => x.name === n);
 
-describe("sandbox pod: contributed parts", () => {
+describe("workspace pod: contributed parts", () => {
   it("lands a contrib's volume, mount and env in the pod", () => {
     const m = render({ overlay: AWS_OVERLAY });
     expect(named(m.spec.podTemplate.spec.volumes, "aws-accounts")).toHaveLength(1);
-    expect(named(ctr(m).volumeMounts, "aws-accounts")[0]?.mountPath).toBe("/etc/agent-sandbox/aws");
+    expect(named(ctr(m).volumeMounts, "aws-accounts")[0]?.mountPath).toBe("/etc/scooter/aws");
     expect(named(ctr(m).env, "AWS_ACCOUNTS_FILE")[0]?.value).toBe(
-      "/etc/agent-sandbox/aws/accounts.json",
+      "/etc/scooter/aws/accounts.json",
     );
   });
 
