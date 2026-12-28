@@ -568,7 +568,8 @@ let
       m = builtins.filter (e: e.name == name) env;
     in if m == [ ] then null else builtins.fromJSON (builtins.head m).value;
   burstWant = { requests = { cpu = "500m"; memory = "8Gi"; }; limits = { cpu = "4"; memory = "8Gi"; }; };
-  burstConv = (burstPlatform._module.args.mkConversation { id = "x"; }).sandbox.spec.podTemplate.spec.containers;
+  burstConv = (builtins.head (builtins.filter (o: (o.kind or "") == "Sandbox")
+    (builtins.attrValues (burstPlatform._module.args.mkConversation { id = "x"; })))).spec.podTemplate.spec.containers;
   burstSizes = burstHostVal burstPlatform "WORKSPACE_SIZES_JSON";
   requestsProblems =
     (if burstHostVal burstPlatform "WORKSPACE_RESOURCES" == burstWant then [ ]
