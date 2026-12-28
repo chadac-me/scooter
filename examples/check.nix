@@ -547,9 +547,8 @@ let
     ++ (if renderSizes { a = { cpu = "1"; memory = "2Gi"; default = true; }; b = { cpu = "2"; memory = "4Gi"; default = true; }; }
         then [ "a catalog with TWO `default = true` rendered — the guard is a no-op" ] else [ ]);
 
-  # A preset's `requests` lower only the requests it names (Burstable), on both
-  # Sandbox-creating paths; without it requests == limits as before.
-  # The example's workspace.resources override would shadow the default preset, so clear it.
+  # `requests` lower only what they name, on both Sandbox-creating paths. Clears the
+  # example's workspace.resources, which would shadow the default preset.
   sizedPlatform = defaultName: evalPlatform {
     module = { lib, ... }: {
       imports = [ ./kubenix-config.nix ../modules/conversation.nix ];

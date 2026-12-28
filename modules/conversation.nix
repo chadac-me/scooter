@@ -18,7 +18,7 @@ let
   mkConversation = { id, workspaceImage ? cfg.workspace.image, brokerAudience ? "agent-broker", overlayStore ? false
     # From scooter.workspace.volumes, keyed by claim name.
   , volumeClaims ? cfg.workspace.renderedVolumeClaims
-    # The default size preset as platform.nix renders it, else the agent-host's PLATFORM_DEFAULT so both Sandbox-creating paths agree.
+    # Else the agent-host's PLATFORM_DEFAULT, so both Sandbox-creating paths agree.
   , workspaceResources ? if cfg.workspace.defaultPresetResources != null then cfg.workspace.defaultPresetResources
       else let side = { cpu = "2"; memory = "4Gi"; }; in { requests = side; limits = side; }
   }: {
