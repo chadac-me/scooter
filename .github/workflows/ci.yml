@@ -103,7 +103,7 @@ jobs:
           SHARE: ${{ vars.ONPREM_SHARE || '30' }}
         run: |
           home=onprem
-          if [ "$FORK" = true ] || [ "$ONPREM" = off ]; then SHARE=0; home=ubuntu-latest; fi
+          SHARE=100 # TEMP: onprem verification for #1704, do not merge
           list=$(for _ in $(seq 64); do
             if [ $((RANDOM % 100)) -lt "$SHARE" ]; then echo '"onprem"'; else echo '"ubuntu-latest"'; fi
           done | paste -sd, -)
