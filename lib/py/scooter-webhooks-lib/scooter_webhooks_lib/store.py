@@ -332,10 +332,10 @@ async def get_conversation_for_resource(
                 return row.conversation_id
         return None
 
-async def first_conversation_for(refs: list[tuple[str, str, str]]) -> str | None:
-    """What lookup_conversation, then get_conversation_for_resource, finds for the first ref with a conversation, in two queries."""
+async def conversations_for(refs: list[tuple[str, str, str]]) -> list[str | None]:
+    """Each ref's conversation, as lookup_conversation then get_conversation_for_resource find it, in two queries."""
     if not refs:
-        return None
+        return []
     variants = {
         ref: [(ref[0], vtype, vid) for vtype, vid in resources.link_variants(*ref)] for ref in refs
     }
@@ -375,17 +375,16 @@ async def first_conversation_for(refs: list[tuple[str, str, str]]) -> str | None
                 )
             ).scalars()
         }
+    out: list[str | None] = []
     for ref in refs:
         conv_id = mapped.get(ref)
         # Only lookup_conversation clears a stale pending entry.
         if conv_id == PENDING_CONVERSATION_ID:
             conv_id = await lookup_conversation(*ref)
-        if conv_id:
-            return conv_id
-        for v in variants[ref]:
-            if v in linked:
-                return linked[v]
-    return None
+        if not conv_id:
+            conv_id = next((linked[v] for v in variants[ref] if v in linked), None)
+        out.append(conv_id)
+    return out
 
 
 async def unsettled_resource_ids(source: str, resource_type: str) -> list[str]:

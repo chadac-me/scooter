@@ -1,4 +1,4 @@
-"""first_conversation_for: the batched ticket lookup, matching the one-ref-at-a-time lookups."""
+"""conversations_for: the batched ticket lookup, matching the one-ref-at-a-time lookups."""
 
 from __future__ import annotations
 
@@ -58,29 +58,29 @@ async def db(tmp_path: Path):
 
 
 async def test_no_refs_find_nothing():
-    assert await store.first_conversation_for([]) is None
+    assert await store.conversations_for([]) == []
 
 
 async def test_unknown_refs_find_nothing():
-    assert await store.first_conversation_for([("jira", "issue", "A-1"), ("jira", "issue", "B-2")]) is None
+    assert await store.conversations_for([("jira", "issue", "A-1"), ("jira", "issue", "B-2")]) == [None, None]
 
 
-async def test_the_first_ref_with_a_conversation_wins():
+async def test_each_ref_gets_its_own_conversation_in_order():
     await store.store_conversation("jira", "issue", "B-2", "conv-b")
     await store.link_resource("conv-c", "jira", "issue", "C-3")
     refs = [("jira", "issue", "A-1"), ("jira", "issue", "C-3"), ("jira", "issue", "B-2")]
-    assert await store.first_conversation_for(refs) == "conv-c"
+    assert await store.conversations_for(refs) == [None, "conv-c", "conv-b"]
 
 
 async def test_a_ref_mapping_beats_its_link():
     await store.store_conversation("jira", "issue", "A-1", "conv-map")
     await store.link_resource("conv-link", "jira", "issue", "A-1")
-    assert await store.first_conversation_for([("jira", "issue", "A-1")]) == "conv-map"
+    assert await store.conversations_for([("jira", "issue", "A-1")]) == ["conv-map"]
 
 
 async def test_a_link_stored_in_another_shape_matches():
     await store.link_resource("conv-url", "jira", "issue", "https://x.atlassian.net/browse/A-1")
-    assert await store.first_conversation_for([("jira", "issue", "A-1")]) == "conv-url"
+    assert await store.conversations_for([("jira", "issue", "A-1")]) == ["conv-url"]
 
 
 async def test_a_stale_pending_mapping_is_cleared_and_skipped():
@@ -93,5 +93,5 @@ async def test_a_stale_pending_mapping_is_cleared_and_skipped():
         )
     await store.link_resource("conv-b", "jira", "issue", "B-2")
     refs = [("jira", "issue", "A-1"), ("jira", "issue", "B-2")]
-    assert await store.first_conversation_for(refs) == "conv-b"
+    assert await store.conversations_for(refs) == [None, "conv-b"]
     assert await store.lookup_conversation("jira", "issue", "A-1") is None
