@@ -321,3 +321,57 @@ describe("a prompt misrouted to a pod that does not host the conversation", () =
     expect(factory).toHaveBeenCalled();
   });
 });
+
+describe("a run stopped by a failed write still idle-suspends its Sandbox (#1649)", () => {
+  const IDLE_MS = 1_800_000;
+  const setup = (host: string) => {
+    const guard = new OwnershipTracker("this-pod");
+    guard.observe("t1", { hostPod: host, generation: 2 });
+    let persist: ((e: AguiEvent) => void) | undefined;
+    const bridge = {
+      ...fakeBridge(),
+      onPersist: (cb: (e: AguiEvent) => void) => {
+        persist = cb;
+        return () => {};
+      },
+    };
+    const { store } = memStore();
+    (store as { appendEvent: unknown }).appendEvent = async () => {
+      throw new Error("seq 983 already holds a different event (a second writer)");
+    };
+    const provisioner = fakeProvisioner() as unknown as { suspend: ReturnType<typeof vi.fn> };
+    const sessions = createSessionManager({
+      provisioner,
+      store,
+      selfPod: "this-pod",
+      ownershipGuard: guard,
+      bridgeFactory: () => bridge as never,
+    } as never);
+    const text = { type: "TEXT_MESSAGE_CONTENT", messageId: "m1", delta: "hi" } as never as AguiEvent;
+    return { guard, bridge, sessions, provisioner, emit: () => persist?.(text) };
+  };
+
+  it("the owner's idle sweep suspends the Sandbox once the stopped conversation goes idle @proves", async () => {
+    const { bridge, sessions, provisioner, emit } = setup("this-pod");
+    const id = (await sessions.start("t1" as never)).id as SessionId;
+    emit();
+    await vi.waitFor(() => expect(bridge.stop).toHaveBeenCalledTimes(1));
+    expect(provisioner.suspend, "stopping the run alone leaves the pod up").not.toHaveBeenCalled();
+
+    const swept = await sessions.sweepIdle(IDLE_MS, Date.now() + IDLE_MS + 1);
+
+    expect(swept).toEqual([id]);
+    expect(provisioner.suspend).toHaveBeenCalledTimes(1);
+    expect(sessions.get(id)?.status).toBe("suspended");
+  });
+
+  it("a pod that lost the conversation never suspends the new owner's Sandbox", async () => {
+    const { bridge, sessions, provisioner, emit } = setup("other-pod");
+    await sessions.start("t1" as never);
+    emit();
+    await vi.waitFor(() => expect(bridge.stop).toHaveBeenCalledTimes(1));
+
+    expect(await sessions.sweepIdle(IDLE_MS, Date.now() + IDLE_MS + 1)).toEqual([]);
+    expect(provisioner.suspend).not.toHaveBeenCalled();
+  });
+});
