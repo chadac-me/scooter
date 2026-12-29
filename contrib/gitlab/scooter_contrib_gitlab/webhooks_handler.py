@@ -59,11 +59,8 @@ def _resource_id(repo: str, resource_type: str, iid: int) -> str:
 async def _infer_conversation_from_tickets(
     tickets: list[IssueRef], gitlab_resource_type: str, gitlab_resource_id: str,
 ) -> str | None:
-    for t in tickets:
-        conv_id = (
-            await db.lookup_conversation(t.source, t.resource_type, t.key)
-            or await db.get_conversation_for_resource(t.source, t.resource_type, t.key)
-        )
+    convs = await db.conversations_for([(t.source, t.resource_type, t.key) for t in tickets])
+    for t, conv_id in zip(tickets, convs):
         if conv_id:
             await db.link_resource(conv_id, "gitlab", gitlab_resource_type, gitlab_resource_id)
             logger.info(
