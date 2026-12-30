@@ -54,3 +54,15 @@ async def test_with_no_tracker_registered_nothing_links(link):
     assert refs == []
     assert await gitlab_h._infer_conversation_from_tickets(refs, "merge_request", "g/r!7") is None
     link.assert_not_awaited()
+
+
+async def test_tickets_are_looked_up_in_batches_until_one_matches(link):
+    keys = [f"OPS-{i}" for i in range(250)] + ["ENG-43"] + [f"OPS-{i}" for i in range(250, 400)]
+    register_issue_tracker("jira", "issue", lambda *t: keys)
+
+    conv = await gitlab_h._infer_conversation_from_tickets(issue_refs("x"), "merge_request", "g/r!7")
+
+    sizes = [len(c.args[0]) for c in gitlab_h.db.conversations_for.await_args_list]
+    assert sizes == [100, 100, 100]
+    assert conv == "conv-2"
+    link.assert_awaited_once_with("conv-2", "gitlab", "merge_request", "g/r!7")
