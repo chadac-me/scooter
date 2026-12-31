@@ -43,7 +43,7 @@ jobs:
       full: ${{ steps.tier.outputs.full }}
       release: ${{ steps.tier.outputs.release }}
       skip: ${{ steps.tier.outputs.skip }}
-      # Contribs a contrib-only full-tier change tests; empty runs everything.
+      # Contribs a contrib-only change tests; empty runs everything.
       contribs: ${{ steps.scope.outputs.contribs }}
       # The `e2e-target:` grep; empty unless the PR opted in.
       e2e_target: ${{ steps.e2e-target.outputs.pattern }}
@@ -72,7 +72,7 @@ jobs:
         run: node scripts/ci-report.mjs tier --labels "$LABELS"
       # A release and the nightly test everything.
       - id: scope
-        if: steps.tier.outputs.full == 'true' && steps.tier.outputs.release != 'true'
+        if: steps.tier.outputs.skip != 'true' && steps.tier.outputs.release != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
@@ -580,17 +580,17 @@ jobs:
               '($heavy | split(" ")) as $h | [ .[] | select( . as $t | ($h | index($t)) | not ) ]')
             echo "excluding heavy tests ($HEAVY_TESTS) — run nightly or add the 'full-nixos-tests' label"
           fi
-          if [ "$FULL" != "true" ] && [ "$INCLUDE_HEAVY" != "true" ]; then
-            tests=$(echo "$tests" | jq -c --arg core "$CORE_TESTS" \
-              '($core | split(" ")) as $c | [ .[] | select( . as $t | ($c | index($t)) ) ]')
-            echo "pr tier: core tests only — add the 'full-ci' label for the whole matrix"
-          fi
+          # On every tier, a contrib-only change also runs its contribs' tests.
           if [ -n "$CONTRIBS" ]; then
             # shellcheck disable=SC2086 # one check name per contrib
             keep="$CORE_TESTS dev-env-contrib-sandbox $(printf 'dev-env-contrib-%s ' $CONTRIBS)"
             tests=$(echo "$tests" | jq -c --arg keep "$keep" \
               '($keep | split(" ")) as $k | [ .[] | select( . as $t | ($k | index($t)) ) ]')
             echo "contrib-only change: core tests plus the contrib tests of $CONTRIBS"
+          elif [ "$FULL" != "true" ] && [ "$INCLUDE_HEAVY" != "true" ]; then
+            tests=$(echo "$tests" | jq -c --arg core "$CORE_TESTS" \
+              '($core | split(" ")) as $c | [ .[] | select( . as $t | ($c | index($t)) ) ]')
+            echo "pr tier: core tests only — add the 'full-ci' label for the whole matrix"
           fi
           echo "tests=$tests" >> "$GITHUB_OUTPUT"
           echo "matrix: $tests"
