@@ -314,7 +314,13 @@ export async function createSdkAcpClient(deps: SdkAcpClientDeps): Promise<AcpCli
     // Surface the spawned claude CLI's stderr so a CLI failure is not an opaque exit 1.
     stderr: (data: string) => debugError("[sdk:claude-stderr]", data),
     // The SDK replaces the subprocess env with this object rather than merging, so process.env must be spread in.
-    env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: deps.oauthToken, ...(deps.extraEnv ?? {}) },
+    env: {
+      ...process.env,
+      CLAUDE_CODE_OAUTH_TOKEN: deps.oauthToken,
+      // Turns start without waiting for MCP servers; each one's tools arrive once it connects.
+      MCP_CONNECTION_NONBLOCKING: "1",
+      ...(deps.extraEnv ?? {}),
+    },
     // canUseTool is the user-input callback and does not fire for pre-approved tools, so the real yield gate is the tool-call-boundary check in prompt() and this is defence in depth.
     canUseTool: async (toolName: string, input: unknown) => {
       // Back-pressure: if a higher-priority item is waiting, deny with interrupt:true so the turn ends.
