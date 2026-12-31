@@ -8,7 +8,7 @@
 import { useEffect, useState } from "react";
 import { ChevronRight, Plug } from "lucide-react";
 
-import { cn, conversationFetch, useConversationKey, type PanelProps } from "@/src/contrib/sdk";
+import { cn, conversationFetch, pollWhileVisible, useConversationKey, type PanelProps } from "@/src/contrib/sdk";
 
 /** One server as this section shows it; `state` is null when it is disabled. */
 export interface ServerView {
@@ -67,7 +67,7 @@ async function load(): Promise<Listing> {
   }
 }
 
-/** The section body, polling every 15s while mounted. */
+/** The section body, polling every 15s while mounted and the tab is visible. */
 export default function Panel({ setCount }: PanelProps) {
   const key = useConversationKey();
   const [listing, setListing] = useState<Listing>(EMPTY);
@@ -83,10 +83,10 @@ export default function Panel({ setCount }: PanelProps) {
     setListing(EMPTY); // clear when switching conversations
     setCount(null);
     refresh();
-    const t = setInterval(refresh, 15000);
+    const stop = pollWhileVisible(refresh, 15000);
     return () => {
       cancelled = true;
-      clearInterval(t);
+      stop();
     };
   }, [key, setCount]);
 
