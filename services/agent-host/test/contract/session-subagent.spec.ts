@@ -80,7 +80,7 @@ describe("SessionManager subagents", () => {
     expect(child.id).toBe("child-1");
     expect(child.id).not.toBe(parent.id);
     expect(provisioner.create).toHaveBeenCalledOnce();
-    expect(child.sandbox).toEqual(parent.sandbox);
+    expect(child.workspace).toEqual(parent.workspace);
     expect(child.parentId).toBe(parent.id);
     expect(child.owner).toBe("alice");
   });
@@ -140,7 +140,7 @@ describe("SessionManager subagents", () => {
 
     expect(grandchild.parentId).toBe(child.id);
     expect(provisioner.create).toHaveBeenCalledOnce();
-    expect(grandchild.sandbox).toEqual(root.sandbox);
+    expect(grandchild.workspace).toEqual(root.workspace);
   });
 
   it("end(id) cascade-ends the whole subtree (all share the root pod)", async () => {
@@ -242,9 +242,9 @@ describe("a subagent never owns a workspace (the 2026-10-19 subagent storm)", ()
 
     expect(provisioner.create).toHaveBeenCalledOnce(); // the root's start, nothing since
     expect(provisioner.resume).toHaveBeenCalledOnce();
-    expect(vi.mocked(provisioner.resume).mock.calls[0][0]).toEqual(root.sandbox);
+    expect(vi.mocked(provisioner.resume).mock.calls[0][0]).toEqual(root.workspace);
     expect(sessions.get(root.id)?.status).toBe("running");
-    expect(sessions.get("c1")?.sandbox).toEqual(root.sandbox);
+    expect(sessions.get("c1")?.workspace).toEqual(root.workspace);
   });
 
   it("reviving a nested subagent walks to the root", async () => {
@@ -258,7 +258,7 @@ describe("a subagent never owns a workspace (the 2026-10-19 subagent storm)", ()
     await sessions.revive("gc1");
 
     expect(provisioner.create).toHaveBeenCalledOnce();
-    expect(sessions.get("gc1")?.sandbox).toEqual(root.sandbox);
+    expect(sessions.get("gc1")?.workspace).toEqual(root.workspace);
   });
 });
 
@@ -278,7 +278,7 @@ describe("sessions (kind: session)", () => {
 
     expect(prompts).toEqual([]);
     expect(ses).toMatchObject({ kind: "session", origin: "web", parentId: parent.id, owner: "alice", title: "New chat" });
-    expect(ses.sandbox).toEqual(parent.sandbox);
+    expect(ses.workspace).toEqual(parent.workspace);
     expect(provisioner.create).toHaveBeenCalledOnce();
   });
 

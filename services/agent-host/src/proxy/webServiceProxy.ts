@@ -23,6 +23,7 @@ import type { Duplex } from "node:stream";
 import { inboundIdentityHeaders, sessionCookiePrefixes, stripSessionSetCookies, withHandoffIdentity, type UserContext } from "../auth/identity.js";
 import { logger } from "../log.js";
 import type { Conversation, WorkspaceProvisioner, SessionManager } from "../session/manager.js";
+import { refByName } from "../session/manager.js";
 import type { AccessCheck } from "../session/access.js";
 import type { SandboxRef, SessionId } from "../types.js";
 import { serveServiceTheme, type ServiceTheme } from "../theme/serviceTheme.js";
@@ -217,7 +218,7 @@ export function createWake(deps: {
   return async (id) => {
     const conv = deps.sessions.get(id as SessionId);
     if (!conv) return;
-    if (conv.status === "running") await deps.provisioner.resume(conv.sandbox, conv.threadId);
+    if (conv.status === "running") await deps.provisioner.resume(refByName(conv), conv.threadId);
     else await deps.sessions.revive(id as SessionId);
     deps.registry.invalidate(id);
   };
@@ -380,7 +381,7 @@ export function createWebServiceProxy(deps: WebServiceProxyDeps): WebServiceProx
     let pending = lookups.get(conv.id);
     if (!pending) {
       const status = conv.status;
-      const p: Promise<PodTarget> = resolvePodTarget(conv.sandbox).then(
+      const p: Promise<PodTarget> = resolvePodTarget(refByName(conv)).then(
         (target) => {
           // A drop while this was in flight wins over its answer.
           if (lookups.get(conv.id) === p) targets.set(conv.id, { target, status, at: Date.now() });

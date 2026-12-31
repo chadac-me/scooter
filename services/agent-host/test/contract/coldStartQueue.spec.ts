@@ -202,7 +202,7 @@ describe("start() with a provisioner that knows the ref up front", () => {
         return { name: `conv-${id}`, namespace: "ns" };
       });
       const conv = await sessions.start("thread-early");
-      expect(conv.sandbox).toEqual({ name: "conv-thread-early", namespace: "ns" });
+      expect(conv.workspace).toEqual({ name: "conv-thread-early", namespace: "ns" });
 
       const run = sessions.promptByThread("thread-early" as never, "hello", undefined);
       await new Promise((r) => setTimeout(r, 20));

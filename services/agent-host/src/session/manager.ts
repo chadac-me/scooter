@@ -355,12 +355,19 @@ export class SubagentFinishingError extends Error {
   }
 }
 
+/** The attached ref, or one naming the workspace by name (default namespace). */
+export const refByName = (c: Pick<Conversation, "workspace" | "workspaceName">): SandboxRef =>
+  c.workspace ?? { name: c.workspaceName, namespace: "" };
+
 export type ConversationStatus = "running" | "suspended" | "ended";
 
 export interface Conversation {
   readonly id: SessionId;
   readonly threadId: ThreadId;
-  readonly sandbox: SandboxRef;
+  /** Its workspace's name, which a create would also use. */
+  readonly workspaceName: string;
+  /** The attached workspace; unset until one is created or found. */
+  readonly workspace?: SandboxRef;
   readonly bridge?: SessionBridge;
   readonly status: ConversationStatus;
   readonly title: string;
@@ -578,7 +585,9 @@ export interface SessionManagerDeps {
 interface Entry {
   id: SessionId;
   threadId: ThreadId;
-  sandbox: SandboxRef;
+  workspaceName: string;
+  /** Set only through attach(). */
+  workspace?: SandboxRef;
   bridge?: SessionBridge;
   status: ConversationStatus;
   title: string;
@@ -700,7 +709,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const toConversation = (e: Entry): Conversation => ({
     id: e.id,
     threadId: e.threadId,
-    sandbox: e.sandbox,
+    workspaceName: e.workspaceName,
+    workspace: e.workspace,
     bridge: e.bridge,
     status: e.status,
     title: e.title,
@@ -728,7 +738,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
 
   /** The Sandbox name a conversation runs in: its root ancestor's, since subagents share it. */
-  type Lineage = { threadId: ThreadId; parentId?: SessionId; sandboxRef?: string; sandbox?: SandboxRef };
+  type Lineage = { threadId: ThreadId; parentId?: SessionId; sandboxRef?: string; workspaceName?: string };
   const workspaceNameOf = (
     m: Lineage,
     lookup: (id: SessionId) => Lineage | undefined,
@@ -741,7 +751,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (!up) break;
       cur = up;
     }
-    return cur.sandbox?.name ?? rootWorkspaceName(cur, onCluster);
+    return cur.workspaceName ?? rootWorkspaceName(cur, onCluster);
   };
 
   // Build an in-memory Entry from a persisted meta, with no bridge; `onCluster` is the reconcile
@@ -754,9 +764,9 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     const entry: Entry = {
       id: m.id,
       threadId: m.threadId,
-      // Keep the real ref for any Sandbox that exists on the cluster so revive() resumes it; the
-      // empty-namespace placeholder tells revive() to create from scratch.
-      sandbox: onCluster ? onCluster.ref : { name, namespace: "" },
+      // An attached workspace is resumed by revive(); none means create one.
+      workspaceName: name,
+      ...(onCluster ? { workspace: onCluster.ref } : {}),
       bridge: undefined,
       status: onCluster?.running ? "running" : "suspended",
       title: m.title,
@@ -875,7 +885,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     // recreates from the placeholder.
     const readSb = await workspaceReader();
     // rootWorkspaceName only probes an unrecorded root's full name.
-    const full = !root.sandbox && !root.sandboxRef && WORKSPACE_ID.test(root.threadId) ? `conv-${root.threadId}` : undefined;
+    const full = !root.workspaceName && !root.sandboxRef && WORKSPACE_ID.test(root.threadId) ? `conv-${root.threadId}` : undefined;
     let fullFound: OnCluster | undefined;
     let has: ((n: string) => boolean) | undefined;
     try {
@@ -981,7 +991,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       starred: e.starred,
       visibility: e.visibility,
       pendingQueue: e.pendingQueue,
-      ...(e.parentId ? {} : { sandboxRef: e.sandbox.name }),
+      ...(e.parentId ? {} : { sandboxRef: e.workspaceName }),
     };
     const prev = metaWrites.get(e.id);
     const write = prev
@@ -1405,6 +1415,20 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   const sameRef = (a: SandboxRef, b: SandboxRef): boolean => a.name === b.name && a.namespace === b.namespace;
 
+  /** Make `ref` e's workspace, logging an attach or a replace. */
+  const attach = (e: Entry, ref: SandboxRef) => {
+    const was = e.workspace;
+    e.workspace = ref;
+    e.workspaceName = ref.name;
+    if (was && sameRef(was, ref)) return;
+    log.info(was ? "workspace replaced" : "workspace attached", {
+      conversation_id: e.id,
+      workspace: `${ref.namespace}/${ref.name}`,
+      ...(was ? { previous: `${was.namespace}/${was.name}` } : {}),
+    });
+  };
+
+
   // Fails open when unobserved; re-reads the row before refusing.
   const hostedElsewhere = async (id: SessionId): Promise<boolean> => {
     if (ownershipGuard.observedGeneration?.(id) === undefined) return false;
@@ -1561,7 +1585,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   /** Takes the workspace over at the row's generation, once per generation. */
   const takeOver = async (id: SessionId): Promise<string[]> => {
     const e = entries.get(id);
-    const ref = e?.sandbox;
+    const ref = e?.workspace;
     // A subagent shares its parent's workspace, so only roots take over.
     if (!deps.workspaceTakeover || !ref || e.parentId) return [];
     const gen = await runGeneration(id);
@@ -1665,7 +1689,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       // Register the entry before the slow provisioning so the UI's immediate events.integrity GET
       // does not 404.
       const entry: Entry = {
-        id, threadId, sandbox: { name, namespace: "" },
+        id, threadId, workspaceName: name,
         bridge: undefined, status: "running",
         title: PLACEHOLDER_TITLE, createdAt: nowMs(), lastActivityAt: nowMs(), model, owner,
         ...(visibility === "private" ? { visibility } : {}),
@@ -1680,21 +1704,21 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
       // Publish sandbox_ref and creator_pod before provisioning so the router can route and the
       // controller place it while the workspace spins up; idempotent and non-throwing.
-      await conversationRegistry.register(id, { model, owner, sandboxRef: entry.sandbox.name, creatorPod: deps.selfPod });
+      await conversationRegistry.register(id, { model, owner, sandboxRef: entry.workspaceName, creatorPod: deps.selfPod });
 
       const key = workspaceKey(name);
       const predicted = provisioner.refFor?.(key);
       if (!predicted) {
         const { fresh: _new, ...created } = await provisioner.create(key, threadId);
-        entry.sandbox = created;
-        entry.bridge = bridgeFactory?.({ conversationId: id, sandbox: entry.sandbox, model, owner: entry.owner, ...gates(id) });
+        attach(entry, created);
+        entry.bridge = bridgeFactory?.({ conversationId: id, sandbox: created, model, owner: entry.owner, ...gates(id) });
         wireEventLog(entry); // after the bridge exists
         // Re-persist with the real workspace ref so a crash mid-provision leaves a resumable entry.
         await saveMeta(entry);
         return toConversation(entry);
       }
       // Return before create() lands; prompts queue behind the bridge's gate.
-      entry.sandbox = predicted;
+      attach(entry, predicted);
       const provisioning = provisioner.create(key, threadId);
       const early = bridgeFactory?.({
         conversationId: id, sandbox: predicted, model, owner: entry.owner, ...gates(id),
@@ -1731,7 +1755,9 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       const entry: Entry = {
         id,
         threadId: childThreadId,
-        sandbox: parent.sandbox, // shared, no provisioner.create
+        // Shared, no provisioner.create.
+        workspaceName: parent.workspaceName,
+        ...(parent.workspace ? { workspace: parent.workspace } : {}),
         bridge: undefined,
         status: "running",
         title: args.title ?? (args.kind === "session" ? PLACEHOLDER_TITLE : "Subagent"),
@@ -1751,11 +1777,11 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       // Publish the child's sandbox_ref and creator_pod; its parent_id (set by the router's insert)
       // co-locates it on the parent's pod.
       await conversationRegistry.register(id, {
-        model, owner: parent.owner, parentId, sandboxRef: entry.sandbox.name,
+        model, owner: parent.owner, parentId, sandboxRef: entry.workspaceName,
         creatorPod: deps.selfPod, // placement hint for the controller
       });
 
-      entry.bridge = bridgeFactory?.({ conversationId: id, sandbox: entry.sandbox, model, owner: entry.owner, ...gates(id) });
+      entry.bridge = bridgeFactory?.({ conversationId: id, sandbox: refByName(entry), model, owner: entry.owner, ...gates(id) });
       wireEventLog(entry);
       // A session waits for its first message, reporting nowhere.
       if (args.kind === "session") return toConversation(entry);
@@ -1804,7 +1830,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           const model = entry.launchModel ?? entry.model;
           entry.launchModel = undefined;
           entry.bridge = bridgeFactory?.({
-            conversationId: id, sandbox: entry.sandbox, model, pickedProvider: entry.pickedProvider,
+            conversationId: id, sandbox: refByName(entry), model, pickedProvider: entry.pickedProvider,
             owner: entry.owner, workspaceReady, ...gates(id),
           }) ?? entry.bridge;
           wireEventLog(entry);
@@ -1837,19 +1863,19 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           // A suspending root still looks running, so wait it out.
           await workspaceFree(id);
           if (root.status !== "running") await this.revive(root.id);
-          entry.sandbox = root.sandbox;
+          entry.workspaceName = root.workspaceName;
+          if (root.workspace) attach(entry, root.workspace);
         } else {
-          // A placeholder ref with no namespace means the Sandbox is absent, so create rather than
-          // resume.
-          const placeholder = !entry.sandbox.namespace;
-          const key = workspaceKey(entry.sandbox.name);
-          const from = (placeholder && provisioner.refFor?.(key)) || entry.sandbox;
-          const provisioning = placeholder
+          // Nothing attached means the Sandbox is absent, so create rather than resume.
+          const absent = !entry.workspace;
+          const key = workspaceKey(entry.workspaceName);
+          const from = (absent && provisioner.refFor?.(key)) || refByName(entry);
+          const provisioning = absent
             ? provisioner.create(key, entry.threadId)
             : provisioner.resume(from, entry.threadId);
           if (from.namespace) {
             // The ref is known up front, so build the bridge now.
-            entry.sandbox = from;
+            attach(entry, from);
             const firstWorkspace = entry.neverProvisioned === true;
             early = buildBridge(async () => {
               const ref = await provisioning;
@@ -1865,7 +1891,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           }
           try {
             const { fresh: isNew, updatePending: lagging, ...ref } = await provisioning;
-            entry.sandbox = ref;
+            attach(entry, ref);
             fresh = isNew === true && !entry.neverProvisioned;
             updatePending = lagging === true;
             entry.neverProvisioned = undefined;
@@ -1875,7 +1901,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
             throw err;
           }
           // The gate fails its runs; rebuild on the real ref.
-          if (early && !sameRef(entry.sandbox, from)) {
+          if (early && !sameRef(refByName(entry), from)) {
             if (entry.bridge === early) entry.bridge = undefined;
             early = undefined;
           }
@@ -1886,7 +1912,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           if (early && entry.bridge === early) entry.bridge = undefined;
           // A subagent's Sandbox is its root's; never destroy it here.
           if (entry.parentId) throw new Error(`conversation was ended: ${id}`);
-          await provisioner.destroy(entry.sandbox).catch((err: unknown) => {
+          await provisioner.destroy(refByName(entry)).catch((err: unknown) => {
             log.errorWith("failed to destroy a pod revived into a deleted conversation", err, {
               conversation_id: id,
             });
@@ -1902,7 +1928,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         // Republish sandbox_ref, and this pod as creator_pod since the run now lives here;
         // idempotent, fire-and-forget.
         void conversationRegistry.register(id, {
-          model: entry.model, owner: entry.owner, parentId: entry.parentId, sandboxRef: entry.sandbox.name,
+          model: entry.model, owner: entry.owner, parentId: entry.parentId, sandboxRef: entry.workspaceName,
           creatorPod: deps.selfPod, // placement hint for the controller
         });
         // Count the resume as activity so the idle sweep gives the fresh pod a full idle window; set
@@ -2149,12 +2175,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (now - (lastWorkspaceRefresh.get(id) ?? 0) < REFRESH_WORKSPACE_MS) return;
       lastWorkspaceRefresh.set(id, now);
       try {
-        const name = entry.sandbox.name;
+        const name = entry.workspaceName;
         const found = provisioner.readSandbox
           ? await provisioner.readSandbox(name)
           : (await provisioner.reconcile!()).find((s) => s.ref.name === name);
-        if (!found) return; // still absent: keep the placeholder so revive() creates it
-        entry.sandbox = found.ref;
+        if (!found) return; // still absent, so revive() creates it
+        attach(entry, found.ref);
         entry.status = found.running ? "running" : "suspended";
       } catch {
         /* keep the snapshot; the next call past the throttle retries */
@@ -2232,8 +2258,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       const entry = entries.get(id);
       if (!entry || entry.status === "ended" || !provisioner.pendingRestart) return undefined;
       const root = rootEntry(entry);
-      if (!root.sandbox.namespace) return undefined; // not created yet: it starts on the current image
-      return provisioner.pendingRestart(root.sandbox);
+      if (!root.workspace) return undefined; // not created yet: it starts on the current image
+      return provisioner.pendingRestart(root.workspace);
     },
 
     async restartWorkspace(id) {
@@ -2242,7 +2268,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (entry.status === "ended") throw new Error(`conversation was ended: ${id}`);
       if (!provisioner.restart) throw new Error("this deployment cannot restart workspaces");
       const root = rootEntry(entry);
-      if (!root.sandbox.namespace) throw new Error("this conversation has no workspace yet");
+      const workspace = root.workspace;
+      if (!workspace) throw new Error("this conversation has no workspace yet");
       const other = otherBusyOnWorkspace(root, id);
       if (other) {
         throw Object.assign(new Error(`conversation ${other.id} is running in this workspace; restart after it finishes`), { code: 409 });
@@ -2256,12 +2283,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         touch(root);
         clearDeferredStops(root);
         const wasSuspended = root.status === "suspended";
-        result = await provisioner.restart(root.sandbox, {
+        result = await provisioner.restart(workspace, {
           // Claim the row first, or the controller re-suspends it.
           onRunning: () => {
             if (!wasSuspended || !ownershipGuard.canWrite(root.id)) return;
             void (async () => {
-              await conversationRegistry.register(root.id, { sandboxRef: root.sandbox.name, creatorPod: deps.selfPod });
+              await conversationRegistry.register(root.id, { sandboxRef: root.workspaceName, creatorPod: deps.selfPod });
               await conversationRegistry.setPhase(root.id, "Assigned");
             })().catch((err) => log.errorWith("restart: publishing the phase failed", err, { conversation_id: root.id }));
           },
@@ -2269,7 +2296,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       } finally {
         release();
       }
-      deps.onWorkspaceCycled?.(root.sandbox);
+      deps.onWorkspaceCycled?.(workspace);
       // Revive, not just flip status, so a bridge gets built.
       if (root.status === "suspended") await this.revive(root.id);
       return result;
@@ -2290,23 +2317,23 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       const release = holdWorkspace(root, "stop", id);
       let pending: PendingRestart | undefined;
       try {
-        pending = root.sandbox.namespace ? await provisioner.pendingRestart?.(root.sandbox).catch(() => undefined) : undefined;
+        pending = root.workspace ? await provisioner.pendingRestart?.(root.workspace).catch(() => undefined) : undefined;
         if (root.status !== "running") return { deferred: false, pending };
         if (!busy(entry)) {
           await api.suspend(root.id);
-          deps.onWorkspaceCycled?.(root.sandbox);
+          deps.onWorkspaceCycled?.(refByName(root));
           return { deferred: false, pending };
         }
         // Mid-run: stop the pod; suspend when the run ends.
-        await provisioner.suspend(root.sandbox);
+        await provisioner.suspend(refByName(root));
       } finally {
         release();
       }
-      deps.onWorkspaceCycled?.(root.sandbox);
+      deps.onWorkspaceCycled?.(refByName(root));
       entry.stopAfterRun = true;
       log.info("stop_workspace: workspace stopped mid-run; suspending the conversation when the run ends", {
         conversation_id: id,
-        sandbox: root.sandbox.name,
+        sandbox: root.workspaceName,
       });
       return { deferred: true, pending };
     },
@@ -2340,7 +2367,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           }
           await bridge?.stop();
           // A subagent's workspace is its parent's, which keeps running.
-          if (!entry.parentId) await provisioner.suspend(entry.sandbox);
+          if (!entry.parentId) await provisioner.suspend(refByName(entry));
           entry.bridge = undefined;
           entry.status = "suspended";
         } finally {
@@ -2385,7 +2412,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           });
         });
         await e.bridge?.stop();
-        if (destroyPod) await provisioner.destroy(e.sandbox, opts?.volumes ? { volumes: true } : undefined);
+        if (destroyPod) await provisioner.destroy(refByName(e), opts?.volumes ? { volumes: true } : undefined);
         e.bridge = undefined;
         e.status = "ended";
         wired.delete(targetId);
@@ -2447,7 +2474,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     async getByWorkspaceKey(key) {
       const name = `conv-${key}`;
       // In-memory first.
-      const live = [...entries.values()].filter((e) => !e.parentId && e.sandbox.name === name);
+      const live = [...entries.values()].filter((e) => !e.parentId && e.workspaceName === name);
       if (live.length > 1) return ambiguous(key, live.length);
       if (live.length === 1) return toConversation(live[0]);
       // Not in memory: read the persisted candidates and hydrate the match on demand.
@@ -2466,7 +2493,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (matches.length > 1) return ambiguous(key, matches.length);
       if (matches.length === 0) return undefined;
       const entry = (await hydrateByThread(matches[0].threadId)) ?? entries.get(matches[0].id);
-      return entry?.sandbox.name === name ? toConversation(entry) : undefined;
+      return entry?.workspaceName === name ? toConversation(entry) : undefined;
     },
 
     list() {
