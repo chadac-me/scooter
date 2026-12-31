@@ -33,6 +33,8 @@ export interface RunContext {
 export interface AcpProvider {
   /** The MCP servers to offer this provider's sessions, derived from the bridge's per-run set (a BYO container offers tunnel names it proxies locally). */
   mcpServersFor?: (conversationId: string, resolved: readonly OfferedMcpServer[]) => OfferedMcpServer[];
+  /** True when the agent connects MCP servers without blocking, so a down workspace server can be offered. */
+  readonly hotMcp?: boolean;
   /** The model namespace this provider serves, matched against each catalog model's `providers` tags; absent offers any catalog model. */
   modelTag?: string;
   /** True when the agent cannot read this pod's filesystem, so the skills must travel as data in `new_session`; the default suits an in-pod agent, which reads `skillsDir` itself. */

@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 
 import { createAcpClient } from "../../src/acp/client.js";
-import { assertOnlyOffered, enabledExtensions, SCOOTER_ENV_TIMEOUT_S, tapAgentInfo, type AgentInfo } from "../../src/acp/gooseExtensions.js";
+import { assertOnlyOffered, enabledExtensions, failedExtensions, SCOOTER_ENV_TIMEOUT_S, tapAgentInfo, type AgentInfo } from "../../src/acp/gooseExtensions.js";
 import type { ExecBackend } from "../../src/types.js";
 
 const env = { type: "http", name: "scooter-env", url: "http://127.0.0.1/mcp", headers: [] };
@@ -38,6 +38,14 @@ describe("assertOnlyOffered", () => {
   it("leaves other agents alone", () => {
     expect(() => assertOnlyOffered(undefined, undefined, [env])).not.toThrow();
     expect(() => assertOnlyOffered({ name: "custom" }, results("anything"), [env])).not.toThrow();
+  });
+});
+
+describe("failedExtensions", () => {
+  it("names the extensions goose reports as failed", () => {
+    const meta = { extensionResults: [{ name: "scooter-env", success: true }, { name: "workspace-alpha", success: false }] };
+    expect(failedExtensions(meta)).toEqual(["workspace-alpha"]);
+    expect(failedExtensions(undefined)).toEqual([]);
   });
 });
 
@@ -94,7 +102,7 @@ describe("createAcpClient's goose sessions", () => {
 
   it("opens a session that has only the offered servers and the workspace tools", async () => {
     const client = await start([]);
-    await expect(client.newSession({ cwd: "/tmp", mcpServers: [env] })).resolves.toEqual({ sessionId: "s1" });
+    await expect(client.newSession({ cwd: "/tmp", mcpServers: [env] })).resolves.toEqual({ sessionId: "s1", failedMcp: [] });
     await client.close();
   });
 

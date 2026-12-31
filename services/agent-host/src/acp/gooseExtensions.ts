@@ -39,6 +39,15 @@ export function assertOnlyOffered(
   }
 }
 
+/** The extensions goose's newSession reports as failed to load. */
+export function failedExtensions(meta: unknown): string[] {
+  const results = (meta as { extensionResults?: unknown } | null | undefined)?.extensionResults;
+  if (!Array.isArray(results)) return [];
+  return results
+    .filter((r) => (r as { success?: unknown })?.success === false)
+    .map((r) => String((r as { name?: unknown }).name));
+}
+
 /** The `agentInfo` an ACP agent reports from initialize. */
 export interface AgentInfo {
   name?: string;

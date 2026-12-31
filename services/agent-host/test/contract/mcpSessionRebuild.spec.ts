@@ -30,7 +30,7 @@ const server = (name: string, port: number): OfferedMcpServer => ({
 });
 
 /** A provider whose clients record the mcpServers given at newSession, with a fresh fake agent per createClient so a rebuild is observable. */
-function recordingProvider(exec: ReturnType<typeof createWorkspaceExecBackend>) {
+function recordingProvider(exec: ReturnType<typeof createWorkspaceExecBackend>, failed: () => string[] = () => []) {
   const sessions: OfferedMcpServer[][] = [];
   let clients = 0;
   const provider: AcpProvider = {
@@ -51,8 +51,9 @@ function recordingProvider(exec: ReturnType<typeof createWorkspaceExecBackend>) 
           if (prop === "newSession") {
             return async (params: { mcpServers?: OfferedMcpServer[] }) => {
               sessions.push((params.mcpServers ?? []) as OfferedMcpServer[]);
-              return (target as unknown as { newSession: (p: unknown) => Promise<{ sessionId: string }> })
+              const res = await (target as unknown as { newSession: (p: unknown) => Promise<{ sessionId: string }> })
                 .newSession(params);
+              return { ...res, failedMcp: failed() };
             };
           }
           return Reflect.get(target, prop, recv);
@@ -268,6 +269,115 @@ describe("bridge — workspace MCP servers change under a live conversation", ()
     offered = [server("fetch", 9781), server("jupyter", 9700)];
     await bridge.prompt({ threadId: "t1", text: "four" });
     expect(rec.clients()).toBe(2);
+
+    await bridge.stop();
+  });
+});
+
+describe("bridge — workspace MCP servers and workspace readiness", () => {
+  const platform: OfferedMcpServer = { type: "http", name: "scooter-env", url: "http://127.0.0.1:1/mcp", headers: [] };
+
+  it("offers goose no workspace server until the workspace is ready, then rebuilds with them", async () => {
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
+    const rec = recordingProvider(exec);
+    let up = false;
+    let calls = 0;
+    const bridge = createSessionBridge({
+      config: { ...BRIDGE_CONFIG, mcpServers: [platform] },
+      exec,
+      acpProviders: [rec.provider],
+      workspaceUp: () => up,
+      resolveMcpServers: async () => {
+        calls++;
+        return [platform, server("alpha", 9700)];
+      },
+    });
+
+    await bridge.prompt({ threadId: "t1", text: "one" });
+    expect(calls, "a workspace that isn't ready is never asked").toBe(0);
+    expect(rec.sessions()[0].map((s) => s.name)).toEqual(["scooter-env"]);
+
+    up = true;
+    await bridge.prompt({ threadId: "t1", text: "two" });
+    expect(rec.clients()).toBe(2);
+    expect(rec.sessions()[1].map((s) => s.name)).toEqual(["scooter-env", "workspace-alpha"]);
+
+    // A drop keeps the session: its workspace tools fail fast on the proxy's 503.
+    up = false;
+    await bridge.prompt({ threadId: "t1", text: "three" });
+    expect(rec.clients()).toBe(2);
+
+    await bridge.stop();
+  });
+
+  it("keeps offering a hotMcp provider the last known set while the workspace is down", async () => {
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
+    const rec = recordingProvider(exec);
+    const provider: AcpProvider = { ...rec.provider, kind: "claude", hotMcp: true };
+    let up = true;
+    const bridge = createSessionBridge({
+      config: { ...BRIDGE_CONFIG, mcpServers: [platform] },
+      exec,
+      acpProviders: [provider],
+      workspaceUp: () => up,
+      resolveMcpServers: async () => [platform, server("alpha", 9700)],
+    });
+
+    await bridge.prompt({ threadId: "t1", text: "one" });
+    up = false;
+    await bridge.prompt({ threadId: "t1", text: "two" });
+
+    expect(rec.clients(), "a provider that doesn't wait on a server keeps its session").toBe(1);
+    expect(rec.sessions()[0].map((s) => s.name)).toEqual(["scooter-env", "workspace-alpha"]);
+
+    await bridge.stop();
+  });
+
+  it("offers a goose session built while the workspace is down none of its known servers", async () => {
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
+    const claude = recordingProvider(exec);
+    const goose = recordingProvider(exec);
+    let onClaude = true;
+    let up = true;
+    const bridge = createSessionBridge({
+      config: { ...BRIDGE_CONFIG, mcpServers: [platform] },
+      exec,
+      acpProviders: [
+        { ...claude.provider, id: "claude", kind: "claude", hotMcp: true, priority: 1, eligible: () => onClaude },
+        goose.provider,
+      ],
+      workspaceUp: () => up,
+      resolveMcpServers: async () => [platform, server("alpha", 9700)],
+    });
+
+    await bridge.prompt({ threadId: "t1", text: "one" });
+    // The next run moves to goose while the workspace is down.
+    up = false;
+    onClaude = false;
+    await bridge.prompt({ threadId: "t1", text: "two" });
+
+    expect(claude.sessions()[0].map((s) => s.name)).toEqual(["scooter-env", "workspace-alpha"]);
+    expect(goose.sessions()[0].map((s) => s.name)).toEqual(["scooter-env"]);
+
+    await bridge.stop();
+  });
+
+  it("rebuilds once for a server the agent failed to load", async () => {
+    const exec = createWorkspaceExecBackend(createFakeSandboxApi());
+    // The server never loads, so a second rebuild would repeat every turn.
+    const rec = recordingProvider(exec, () => ["workspace-alpha"]);
+    const bridge = createSessionBridge({
+      config: BRIDGE_CONFIG,
+      exec,
+      acpProviders: [rec.provider],
+      resolveMcpServers: async () => [server("alpha", 9700)],
+    });
+
+    await bridge.prompt({ threadId: "t1", text: "one" });
+    await bridge.prompt({ threadId: "t1", text: "two" });
+    expect(rec.clients(), "the failed load is retried on the next turn").toBe(2);
+    await bridge.prompt({ threadId: "t1", text: "three" });
+    expect(rec.clients(), "but only once for the same set").toBe(2);
 
     await bridge.stop();
   });

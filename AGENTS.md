@@ -549,6 +549,10 @@ min total. Add it when the flake needs contention to fire, not by default.
 - **One cold `Sandbox` per conversation** (not a warm-pool claim): required for
   the per-conversation ServiceAccount + persistent PVCs. Warm pools are only for
   generic capacity.
+- **A turn never waits on the workspace.** Between a prompt arriving and the
+  agent's `prompt` call, only `agent/workspaceAvailability.ts` may touch the
+  workspace; everything else reads its cached state. `turnPathGuard.spec.ts` and
+  `workspaceBlackHole.spec.ts` enforce it.
 - **Suspend, don't delete.** The `Sandbox` object is the durable conversation
   handle.
 - Keep tests **red-first**: add/adjust the failing test before implementing.
