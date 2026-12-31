@@ -11,29 +11,37 @@ const port = Number(process.env.PORT || 2741);
 const staticDir = process.env.IRONCALC_STATIC;
 const SAVE_DELAY_MS = 800;
 
-/** name -> { model, clients: Map<id, res>, timer } */
+/** name -> { model, clients: Map<id, res>, timer, saving, pending } */
 const open = new Map();
 
 const book = (name) => {
   const key = store.checkName(name);
   let b = open.get(key);
   if (!b) {
-    b = { name: key, model: store.load(key), clients: new Map(), timer: null };
+    b = { name: key, model: store.load(key), clients: new Map(), timer: null, saving: Promise.resolve(), pending: 0 };
     open.set(key, b);
   }
   return b;
 };
 
-const scheduleSave = (b) => {
+// One save at a time per book, so an older copy never lands last.
+const save = (b) => {
   clearTimeout(b.timer);
-  b.timer = setTimeout(() => {
-    b.timer = null;
-    try { store.save(b.name, b.model); } catch (e) { console.error(`saving ${b.name}:`, e.message); }
-  }, SAVE_DELAY_MS);
+  b.timer = null;
+  b.pending += 1;
+  const done = b.saving.then(() => store.saveAsync(b.name, b.model));
+  b.saving = done.catch((e) => console.error(`saving ${b.name}:`, e.message)).finally(() => { b.pending -= 1; });
+  return done;
 };
 
+const scheduleSave = (b) => {
+  clearTimeout(b.timer);
+  b.timer = setTimeout(() => save(b).catch(() => {}), SAVE_DELAY_MS);
+};
+
+// Synchronous: the process exits right after, mid-save or not.
 const flushAll = () => {
-  for (const b of open.values()) if (b.timer) { clearTimeout(b.timer); store.save(b.name, b.model); }
+  for (const b of open.values()) if (b.timer || b.pending) { clearTimeout(b.timer); store.save(b.name, b.model); }
 };
 
 const broadcast = (b, diffs, except) => {
@@ -41,11 +49,12 @@ const broadcast = (b, diffs, except) => {
   for (const [id, res] of b.clients) if (id !== except) res.write(data);
 };
 
-// Drops a book nobody has open, after saving it, so the file is read fresh next time.
-const release = (b) => {
+// Drops a book nobody has open, once saved, so the file is read fresh next time.
+const release = async (b) => {
   if (b.clients.size) return;
-  if (b.timer) { clearTimeout(b.timer); b.timer = null; store.save(b.name, b.model); }
-  open.delete(b.name);
+  if (b.timer) save(b).catch(() => {});
+  await b.saving;
+  if (!b.clients.size && !b.timer && !b.pending && open.get(b.name) === b) open.delete(b.name);
 };
 
 const body = (req) => new Promise((resolve, reject) => {
@@ -88,20 +97,22 @@ const routes = async (req, res, url) => {
   if (!m) return serveStatic(res, p);
   const name = decodeURIComponent(m[1]);
   if (!store.exists(name)) return json(res, 404, { error: `no workbook named ${JSON.stringify(name)}` });
+  // Read first: from book() to applying an edit must not yield to release.
+  const payload = req.method === 'POST' ? await body(req) : null;
   const b = book(name);
   switch (m[2]) {
     // Before the file is replaced: forget this copy, unless a tab is on it.
     case 'release': {
       const tabs = b.clients.size;
       if (tabs) return json(res, 409, { error: `${JSON.stringify(b.name)} is open in ${tabs} tab${tabs > 1 ? 's' : ''}` });
-      release(b);
+      await release(b);
       return json(res, 200, { released: b.name });
     }
     case 'bytes':
       res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' });
       return res.end(Buffer.from(b.model.toBytes()));
     case 'xlsx': {
-      if (b.timer) { clearTimeout(b.timer); b.timer = null; store.save(b.name, b.model); }
+      await (b.timer ? save(b) : b.saving);
       res.writeHead(200, {
         'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(b.name)}.xlsx`,
@@ -121,7 +132,7 @@ const routes = async (req, res, url) => {
     }
     case 'diffs': {
       if (req.method !== 'POST') break;
-      const diffs = new Uint8Array(await body(req));
+      const diffs = new Uint8Array(payload);
       b.model.applyExternalDiffs(diffs);
       b.model.flushSendQueue();
       broadcast(b, diffs, url.searchParams.get('client'));
@@ -130,10 +141,10 @@ const routes = async (req, res, url) => {
     }
     case 'ops': {
       if (req.method !== 'POST') break;
-      applyOps(b.model, JSON.parse(await body(req)));
+      applyOps(b.model, JSON.parse(payload));
       const diffs = b.model.flushSendQueue();
       if (hasDiffs(diffs)) broadcast(b, diffs);
-      store.save(b.name, b.model);
+      await save(b);
       json(res, 200, { ok: true, tabs: b.clients.size });
       return release(b);
     }

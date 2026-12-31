@@ -1,5 +1,5 @@
 // Workbooks on disk as .xlsx, converted to and from IronCalc's bytes by xlsx.py.
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { modelFromBytes, newModel } from './engine.mjs';
@@ -47,15 +47,36 @@ export const create = (name) => {
   return model;
 };
 
+let saves = 0;
+const tmpFor = (target) => path.join(dir, `.${path.basename(target)}.${process.pid}.${saves++}.tmp`);
+
 // Written beside the target and renamed, so a reader never sees half a file.
 export const save = (name, model) => {
   fs.mkdirSync(dir, { recursive: true });
   const target = file(name);
-  const tmp = path.join(dir, `.${path.basename(target)}.${process.pid}.tmp`);
+  const tmp = tmpFor(target);
   try {
     execFileSync(converter, ['save', tmp], { input: model.toBytes(), maxBuffer: 1 << 30 });
     fs.renameSync(tmp, target);
   } finally {
     fs.rmSync(tmp, { force: true });
+  }
+};
+
+/** save, with the conversion off the event loop. */
+export const saveAsync = async (name, model) => {
+  const bytes = model.toBytes();
+  await fs.promises.mkdir(dir, { recursive: true });
+  const target = file(name);
+  const tmp = tmpFor(target);
+  try {
+    await new Promise((resolve, reject) => {
+      const child = execFile(converter, ['save', tmp], { maxBuffer: 1 << 30 }, (e, _out, stderr) =>
+        e ? reject(new Error(String(stderr || e.message).trim().split('\n').at(-1))) : resolve());
+      child.stdin.end(bytes);
+    });
+    await fs.promises.rename(tmp, target);
+  } finally {
+    await fs.promises.rm(tmp, { force: true });
   }
 };
