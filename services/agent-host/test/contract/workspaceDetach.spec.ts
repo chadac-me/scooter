@@ -100,4 +100,20 @@ describe("a lost workspace detaches from its conversation", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+  it("refuses a subagent spawned while its root is ending, so the reclaim orphans nothing", async () => {
+    const root = mkdtempSync(join(tmpdir(), "detach-spawn-"));
+    try {
+      const { provisioner, sessions } = harness(root);
+      const parent = await sessions.start("thread-ending");
+      let release!: () => void;
+      vi.mocked(provisioner.destroy).mockImplementationOnce(() => new Promise<void>((r) => (release = r)));
+      const ending = sessions.end(parent.id);
+      await vi.waitFor(() => expect(provisioner.destroy).toHaveBeenCalled());
+      await expect(sessions.spawnChild(parent.id, "thread-late-child" as never, { prompt: "x" })).rejects.toThrow("was ended");
+      release();
+      await ending;
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

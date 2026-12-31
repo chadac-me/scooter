@@ -1765,6 +1765,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     async spawnChild(parentId, childThreadId, args) {
       const parent = entries.get(parentId);
       if (!parent) throw new Error(`unknown parent conversation: ${parentId}`);
+      // An ending root is about to reclaim the workspace a subagent would share.
+      if (endedIds.has(parentId)) throw new Error(`conversation was ended: ${parentId}`);
       const id: SessionId = childThreadId;
       // A subagent shares the parent's workspace pod, inherits its owner and carries parentId; its
       // bridge execs into the parent's pod with its own goose session.
