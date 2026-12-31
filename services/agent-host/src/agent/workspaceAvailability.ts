@@ -6,7 +6,8 @@ import type { SandboxRef } from "../types.js";
 
 const log = logger("workspace-availability");
 
-export type Availability = "provisioning" | "starting" | "ready" | "unreachable";
+/** `none`: the conversation has no workspace attached. */
+export type Availability = "none" | "provisioning" | "starting" | "ready" | "unreachable";
 
 /** One workspace pod as the watch reports it. */
 export interface PodView {
@@ -141,7 +142,7 @@ export function createWorkspaceAvailability(deps: WorkspaceAvailabilityDeps): Wo
   };
 
   return {
-    state: (ref) => (ref ? stateOf(ref.name) : "provisioning"),
+    state: (ref) => (ref ? stateOf(ref.name) : "none"),
     podTarget(ref) {
       if (!ref || stateOf(ref.name) !== "ready") return undefined;
       const p = readyPod(ref.name)!;

@@ -1,0 +1,85 @@
+/** A conversation outlives a workspace it loses: it detaches, then reattaches on the next revive. */
+
+import { describe, it, expect, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { createSessionManager, type WorkspaceProvisioner, type SandboxRef } from "../../src/session/manager.js";
+import { createFileConversationStore } from "../../src/session/fileStore.js";
+import type { AguiEvent } from "../../src/bridge.js";
+
+const fakeBridge = (prompts: string[]) => ({
+  async start() {},
+  async stop() {},
+  async prompt(input: { text: string }) {
+    prompts.push(input.text);
+  },
+  answerPermission: () => true,
+  onEvent(_cb: (e: AguiEvent) => void) {},
+  onPersist(_cb: (e: AguiEvent) => void) {
+    return () => {};
+  },
+  onTitle() {},
+  queueState: () => ({ running: false, currentRunMs: 0, queued: 0, maxQueuedPriority: 0 }),
+});
+
+function harness(root: string) {
+  const prompts: string[] = [];
+  const provisioner: WorkspaceProvisioner = {
+    create: vi.fn(async (id: string) => ({ name: `conv-${id}`, namespace: "ns" })),
+    suspend: vi.fn(async () => {}),
+    resume: vi.fn(async (ref: SandboxRef) => ref),
+    destroy: vi.fn(async () => {}),
+  };
+  const sessions = createSessionManager({
+    provisioner,
+    store: createFileConversationStore(root) as never,
+    bridgeFactory: () => fakeBridge(prompts) as never,
+  });
+  return { provisioner, sessions, prompts };
+}
+
+describe("a lost workspace detaches from its conversation", () => {
+  it("keeps the conversation, then attaches a new workspace on the next prompt", async () => {
+    const root = mkdtempSync(join(tmpdir(), "detach-"));
+    try {
+      const { provisioner, sessions, prompts } = harness(root);
+      const conv = await sessions.start("thread-detach");
+      await sessions.prompt(conv.id, "one");
+      await sessions.suspend(conv.id);
+
+      // The Sandbox was deleted while suspended.
+      vi.mocked(provisioner.resume).mockRejectedValueOnce(Object.assign(new Error("sandbox not found"), { code: 404 }));
+      await expect(sessions.revive(conv.id)).rejects.toThrow("sandbox not found");
+      expect(sessions.get(conv.id)?.workspace).toBeUndefined();
+      expect(sessions.get(conv.id)?.status).not.toBe("ended");
+
+      await sessions.prompt(conv.id, "two");
+      expect(provisioner.create).toHaveBeenCalledTimes(2);
+      expect(sessions.get(conv.id)?.workspace).toEqual({ name: conv.workspaceName, namespace: "ns" });
+      // The fake never finishes a run, so revive requeues "one"; nothing is lost.
+      expect(prompts).toContain("one");
+      expect(prompts.at(-1)).toBe("two");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("detaches a workspace whose create failed, so the next prompt creates it again", async () => {
+    const root = mkdtempSync(join(tmpdir(), "detach-create-"));
+    try {
+      const { provisioner, sessions, prompts } = harness(root);
+      vi.mocked(provisioner.create).mockRejectedValueOnce(new Error("k8s stalled"));
+      const conv = await sessions.start("thread-create-fails").catch(() => undefined);
+      const id = conv?.id ?? ("thread-create-fails" as never);
+      expect(sessions.get(id)?.workspace).toBeUndefined();
+
+      await sessions.prompt(id, "hello");
+      expect(sessions.get(id)?.workspace).toMatchObject({ namespace: "ns" });
+      expect(prompts).toEqual(["hello"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

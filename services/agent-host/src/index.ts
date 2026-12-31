@@ -671,7 +671,7 @@ export async function main(
         probe: () => probeWorkspacePods(config.namespace),
       });
   availability?.start();
-  const workspaceIsReady = (ref: SandboxRef) => (availability ? availability.state(ref) === "ready" : true);
+  const workspaceIsReady = (ref: SandboxRef | undefined) => (availability ? availability.state(ref) === "ready" : true);
   // The provisioner: noop for a fake workspace (which has no CR to size), else the k8s
   // provisioner, kept typed because it also exposes the size ops.
   const k8sProvisioner: K8sProvisioner | null = config.fakeWorkspace
@@ -3107,7 +3107,8 @@ export async function main(
     const bridge = createSessionBridge({
       conversationId,
       workspaceReady,
-      ...(config.fakeWorkspace ? {} : { workspaceUp: () => workspaceIsReady(workspace) }),
+      // The live attachment, so a detached workspace reads as `none`.
+      ...(config.fakeWorkspace ? {} : { workspaceUp: () => workspaceIsReady(sessions.get(conversationId as SessionId)?.workspace) }),
       runGate,
       workspaceGate,
       workspaceNotReady: () => failedPodWait(workspace),

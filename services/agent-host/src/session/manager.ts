@@ -1415,6 +1415,14 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   const sameRef = (a: SandboxRef, b: SandboxRef): boolean => a.name === b.name && a.namespace === b.namespace;
 
+  /** Drop e's workspace; the next revive creates a new one. */
+  const detach = (e: Entry, why: string) => {
+    const was = e.workspace;
+    if (!was) return;
+    e.workspace = undefined;
+    log.info("workspace detached", { conversation_id: e.id, workspace: `${was.namespace}/${was.name}`, why });
+  };
+
   /** Make `ref` e's workspace, logging an attach or a replace. */
   const attach = (e: Entry, ref: SandboxRef) => {
     const was = e.workspace;
@@ -1738,6 +1746,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         },
         (err: unknown) => {
           log.errorWith("workspace create failed; the next prompt retries it", err, { conversation_id: id });
+          detach(entry, "create failed");
           // Queued runs fail on the gate; the next prompt revives.
           if (entry.bridge === early) entry.bridge = undefined;
         },
@@ -1898,6 +1907,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           } catch (err) {
             // Queued runs fail on the gate; next prompt revives afresh.
             if (early && entry.bridge === early) entry.bridge = undefined;
+            // Only a gone Sandbox detaches; a full node or stalled API is retried by resume.
+            if ((err as { code?: number })?.code === 404) detach(entry, "workspace deleted");
             throw err;
           }
           // The gate fails its runs; rebuild on the real ref.
@@ -2413,6 +2424,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         });
         await e.bridge?.stop();
         if (destroyPod) await provisioner.destroy(refByName(e), opts?.volumes ? { volumes: true } : undefined);
+        detach(e, "conversation ended");
         e.bridge = undefined;
         e.status = "ended";
         wired.delete(targetId);
