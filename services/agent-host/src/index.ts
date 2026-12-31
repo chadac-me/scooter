@@ -80,6 +80,7 @@ import { parseTakeover, takeoverScript } from "./exec/hostGen.js";
 import { bumpWorkspaceEpoch, createEpochConnector, workspaceEpoch } from "./exec/deferredConnect.js";
 import { failedPodWait, formatPodWait, podWaitStatus } from "./exec/podReadiness.js";
 import { createLocalSandboxApiClient } from "./exec/localExec.js";
+import { gateOnProvisioning } from "./exec/provisionGate.js";
 import { oomKillNote } from "./exec/oomKills.js";
 import { createWorkspacePodWatch, probeWorkspacePods, resolvePodTarget, workspaceContainerOomSince, waitForWorkspacePod } from "./exec/k8sExec.js";
 import { createWorkspaceAvailability } from "./agent/workspaceAvailability.js";
@@ -2780,14 +2781,15 @@ export async function main(
   ) {
     // Tool calls run as local subprocesses in fake mode and exec into the workspace pod via
     // the K8s exec API otherwise.
-    const exec = createWorkspaceExecBackend(
-      config.fakeWorkspace
-        ? createLocalSandboxApiClient()
-        : deferredSandboxApi(workspace, podWaitMs, healingResume(conversationId as SessionId, workspace), () =>
-            sessions.workspaceGeneration(conversationId as SessionId),
-          ),
-      { commandTimeoutMs: config.commandTimeoutMs },
-    );
+    const client = config.fakeWorkspace
+      ? createLocalSandboxApiClient()
+      : deferredSandboxApi(workspace, podWaitMs, healingResume(conversationId as SessionId, workspace), () =>
+          sessions.workspaceGeneration(conversationId as SessionId),
+        );
+    // The turn starts at once; only workspace calls wait on provisioning.
+    const exec = createWorkspaceExecBackend(workspaceReady ? gateOnProvisioning(client, workspaceReady) : client, {
+      commandTimeoutMs: config.commandTimeoutMs,
+    });
     const hookRunner = hookRunnerFor(conversationId, exec, workspace, owner);
     // Any of the owner's hooks could be PreToolUse.
     const hasPreToolHooks = (config.hooks ?? []).some((h) => h.event === "PreToolUse") || (!!userHookStore && !!owner);
@@ -3106,7 +3108,6 @@ export async function main(
 
     const bridge = createSessionBridge({
       conversationId,
-      workspaceReady,
       // The live attachment, so a detached workspace reads as `none`.
       ...(config.fakeWorkspace ? {} : { workspaceUp: () => workspaceIsReady(sessions.get(conversationId as SessionId)?.workspace) }),
       runGate,

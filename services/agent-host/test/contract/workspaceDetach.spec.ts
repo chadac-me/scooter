@@ -50,8 +50,8 @@ describe("a lost workspace detaches from its conversation", () => {
       await sessions.suspend(conv.id);
 
       // The Sandbox was deleted while suspended.
-      vi.mocked(provisioner.resume).mockRejectedValueOnce(Object.assign(new Error("sandbox not found"), { code: 404 }));
-      await expect(sessions.revive(conv.id)).rejects.toThrow("sandbox not found");
+      vi.mocked(provisioner.resume).mockRejectedValueOnce(Object.assign(new Error("workspace not found"), { code: 404 }));
+      await expect(sessions.revive(conv.id)).rejects.toThrow("workspace not found");
       expect(sessions.get(conv.id)?.workspace).toBeUndefined();
       expect(sessions.get(conv.id)?.status).not.toBe("ended");
 

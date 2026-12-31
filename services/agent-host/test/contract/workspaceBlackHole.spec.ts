@@ -22,6 +22,7 @@ import { createWorkspaceMcpProxy } from "../../src/agent/workspaceMcpProxy.js";
 import { createSkillProviderRegistry, type ProviderExec } from "../../src/agent/skillProviders.js";
 import { createWorkspaceAvailability, type PodWatchHandlers } from "../../src/agent/workspaceAvailability.js";
 import { createWorkspaceExecBackend, type SandboxApiClient } from "../../src/exec/workspaceExec.js";
+import { gateOnProvisioning } from "../../src/exec/provisionGate.js";
 import { createFakeAcpAgent } from "../fakes/fakeAcpAgent.js";
 import { acpClientFromTransport } from "../fakes/acpClientFromTransport.js";
 
@@ -108,7 +109,7 @@ function recordingProvider(kind: "goose" | "claude", events: Event[], exec: Retu
 }
 
 /** agent-host's turn path, wired as index.ts does, over a workspace that never answers. */
-async function blackHole(kind: "goose" | "claude") {
+async function blackHole(kind: "goose" | "claude", opts: { hungCreate?: boolean } = {}) {
   let on: PodWatchHandlers | undefined;
   const availability = createWorkspaceAvailability({
     watch: { start: (h) => (on = h), stop: () => {} },
@@ -145,7 +146,8 @@ async function blackHole(kind: "goose" | "claude") {
   const frontUrl = `http://127.0.0.1:${(front.address() as AddressInfo).port}/workspace-mcp/alpha`;
 
   const events: Event[] = [];
-  const exec = createWorkspaceExecBackend(blackHoleApi);
+  // makeBridge gates exec, not the turn, on a create that may never land.
+  const exec = createWorkspaceExecBackend(opts.hungCreate ? gateOnProvisioning(blackHoleApi, never) : blackHoleApi);
   const bridge = createSessionBridge({
     conversationId: CONV,
     config: {
@@ -214,6 +216,12 @@ describe.each(["goose", "claude"] as const)("a turn never waits on a black-hole 
 
     const offered = h.events.flatMap((e) => (e.kind === "new" ? e.servers : []));
     expect(offered.filter((n) => n.startsWith("workspace-")), "no workspace server was ever known").toEqual([]);
+  });
+
+  it("reaches the agent while the workspace's create never lands", async () => {
+    const h = await blackHole(kind, { hungCreate: true });
+    expect(await h.turn("one")).toBeLessThan(TURN_MS);
+    expect(await h.turn("two")).toBeLessThan(TURN_MS);
   });
 
   it("keeps reaching the agent, on the same session, once a workspace it knew goes dark", async () => {
