@@ -1725,7 +1725,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         await saveMeta(entry);
         return toConversation(entry);
       }
-      // Return before create() lands; prompts queue behind the bridge's gate.
+      // Return before create() lands; workspace calls wait on the gate.
       attach(entry, predicted);
       const provisioning = provisioner.create(key, threadId);
       const early = bridgeFactory?.({
@@ -1747,7 +1747,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
         (err: unknown) => {
           log.errorWith("workspace create failed; the next prompt retries it", err, { conversation_id: id });
           detach(entry, "create failed");
-          // Queued runs fail on the gate; the next prompt revives.
+          // Workspace calls fail on the gate; the next prompt revives.
           if (entry.bridge === early) entry.bridge = undefined;
         },
       ).catch((err: unknown) => log.errorWith("failed to destroy a workspace created for an ended conversation", err, { conversation_id: id }));
@@ -1905,13 +1905,13 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
             updatePending = lagging === true;
             entry.neverProvisioned = undefined;
           } catch (err) {
-            // Queued runs fail on the gate; next prompt revives afresh.
+            // Workspace calls fail on the gate; next prompt revives afresh.
             if (early && entry.bridge === early) entry.bridge = undefined;
             // Only a gone Sandbox detaches; a full node or stalled API is retried by resume.
             if ((err as { code?: number })?.code === 404) detach(entry, "workspace deleted");
             throw err;
           }
-          // The gate fails its runs; rebuild on the real ref.
+          // The gate fails its calls; rebuild on the real ref.
           if (early && !sameRef(refByName(entry), from)) {
             if (entry.bridge === early) entry.bridge = undefined;
             early = undefined;

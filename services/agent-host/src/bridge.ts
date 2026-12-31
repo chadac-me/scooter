@@ -563,7 +563,7 @@ export interface BridgeDeps {
   /** The deployment's model catalog (GET /models), needed for per-provider resolution; absent
    *  means every provider gets the conversation model as-is. */
   modelCatalog?: ModelCatalog;
-  /** Gates start() on provisioning; a rejection fails the run. */
+  /** Gates start() on provisioning; agent-host gates exec on it instead. */
   workspaceReady?: () => Promise<void>;
   /** Awaited before each run; holds runs while the workspace cycles. */
   runGate?: () => Promise<void>;
