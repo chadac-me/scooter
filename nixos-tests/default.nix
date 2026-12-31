@@ -22,8 +22,15 @@ let
   sandboxModule = ../modules/workspace-os;
 
   runTest = path: import path { inherit pkgs lib sandboxModule; };
+
+  # Each nixos-tests/contrib-<name>.nix, as dev-env-contrib-<name>, so a contrib adds its
+  # test without a core change (INV-17).
+  contribTests = lib.mapAttrs' (file: _: {
+    name = "dev-env-${lib.removeSuffix ".nix" file}";
+    value = runTest (./. + "/${file}");
+  }) (lib.filterAttrs (file: _: builtins.match "contrib-.*\\.nix" file != null) (builtins.readDir ./.));
 in
-{
+contribTests // {
   dev-env-systemd-boot = runTest ./systemd-boot.nix;
   # Takes the stub overlay, so not a plain runTest.
   dev-env-stub-tools = import ./stub-tools.nix {
@@ -34,19 +41,10 @@ in
   dev-env-git-identity = runTest ./git-identity.nix;
   # The webServices option: a proxyable unit, a discovery manifest, explicit start and sub-path serving.
   dev-env-web-services = runTest ./web-services.nix;
-  # contrib/files' workspace half: the unit, the manifest entry and the base path the
-  # proxy forwards, with the viewer's own behaviour left to its pytest suite.
-  dev-env-contrib-files = runTest ./contrib-files.nix;
-  # contrib/web-review's workspace half: the dev server unit, the base path and the overlay.
-  dev-env-contrib-web-review = runTest ./contrib-web-review.nix;
-  # contrib/jupyter's workspace half: lab under the base path, kernelspecs, the sidebar extension.
-  dev-env-contrib-jupyter = runTest ./contrib-jupyter.nix;
   # Web-service persistence across a pod recreate: the enabled set is recorded on the PVC and restored at boot.
   dev-env-service-persist = runTest ./service-persist.nix;
   # The mcpServers option: unit, discovery manifest, auto-assigned ports, open ports and the stdio wrapper.
   dev-env-mcp-servers = runTest ./mcp-servers.nix;
-  # contrib/mcpservers' workspace half: sync, manifest merge, changes.
-  dev-env-contrib-mcpservers = runTest ./contrib-mcpservers.nix;
   # The mcpServers port assertions actually fire (pure eval, no VM).
   dev-env-mcp-server-ports = runTest ./mcp-server-ports.nix;
   dev-env-nix-build-skill = runTest ./nix-build-skill.nix;
