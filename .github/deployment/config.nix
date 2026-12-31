@@ -36,6 +36,7 @@
     k8s.enable = true;
     kagi.enable = true;
     kanban.enable = true;
+    ironcalc.enable = true;
     marimo.enable = true;
     mcpservers.enable = true;
     otterwiki.enable = true;

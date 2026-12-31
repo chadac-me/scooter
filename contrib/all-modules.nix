@@ -35,6 +35,7 @@
     ./k8s/contrib.nix
     ./kanban/contrib.nix
     ./kagi/contrib.nix
+    ./ironcalc/contrib.nix
     ./marimo/contrib.nix
     ./math/contrib.nix
     ./mcpservers/contrib.nix
