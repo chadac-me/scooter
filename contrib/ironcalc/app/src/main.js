@@ -5,6 +5,7 @@ import { IronCalc, Model } from '@ironcalc/workbook';
 import '@ironcalc/workbook/style.css';
 import { createElement, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
+import { applyRemoteDiffs } from './remote.js';
 import './style.css';
 
 const SEND_EVERY_MS = 300;
@@ -104,7 +105,7 @@ setInterval(() => {
 // Everyone else's edits, the agent's included.
 const events = new EventSource(bookApi(`events?client=${client}`));
 events.onmessage = (ev) => {
-  model.applyExternalDiffs(Uint8Array.from(atob(ev.data), (c) => c.charCodeAt(0)));
+  applyRemoteDiffs(model, Uint8Array.from(atob(ev.data), (c) => c.charCodeAt(0)));
   ui.current?.workbook?.refresh();
 };
 // A reconnect may have missed diffs, so start over from the server's copy.

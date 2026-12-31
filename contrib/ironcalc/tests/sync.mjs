@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 
-const [port, wasm] = process.argv.slice(2);
+const [port, wasm, remote] = process.argv.slice(2);
+const { applyRemoteDiffs } = await import(remote);
 const ic = await import(`${wasm}/wasm.js`);
 const fs = await import('node:fs');
 await ic.default({ module_or_path: fs.readFileSync(`${wasm}/wasm_bg.wasm`) });
@@ -18,15 +19,16 @@ const received = new Promise((resolve) => {
     res.setEncoding('utf8');
     res.on('data', (chunk) => {
       const m = /^data: (.+)$/m.exec(chunk);
-      if (m) { tab.applyExternalDiffs(Buffer.from(m[1], 'base64')); resolve(); res.destroy(); }
+      if (m) { applyRemoteDiffs(tab, Buffer.from(m[1], 'base64')); resolve(); res.destroy(); }
     });
   });
 });
 await new Promise((r) => setTimeout(r, 200));
 
-assert.match(cli('set', 'Book', 'B1', '=A1*3'), /1 open tab updated/);
+// One edit of several cells: the tab recalculates after all of them.
+assert.match(cli('set', 'Book', 'A1', '8', '=A1*3'), /1 open tab updated/);
 await received;
-assert.equal(tab.getFormattedCellValue(0, 1, 2), '21');
+assert.equal(tab.getFormattedCellValue(0, 1, 2), '24');
 
 // The tab's own edit, posted as diffs, reaches the CLI.
 tab.flushSendQueue();

@@ -70,7 +70,7 @@ pkgs.testers.runNixOSTest {
     assert "../sheets-app/" in shell, shell[:600]
 
     # Running: the CLI goes through the server, and edits flow both ways with a tab.
-    machine.succeed("IRONCALC_PORT=2742 node ${../contrib/ironcalc/tests/sync.mjs} 2742 ${wasm} >&2")
+    machine.succeed("IRONCALC_PORT=2742 node ${../contrib/ironcalc/tests/sync.mjs} 2742 ${wasm} ${../contrib/ironcalc/app/src/remote.js} >&2")
 
     # Stopping saves what the tab wrote.
     machine.succeed("scooter-service stop sheets")
