@@ -19,6 +19,7 @@ import WebSocket from "ws";
 
 import type { ExecRequest, ExecResult, SandboxRef } from "../types.js";
 import type { SandboxApiClient } from "./workspaceExec.js";
+import { withRequestTimeout } from "../session/kubeTimeout.js";
 import { describeContainerDown, describeWorkspaceDisruption, describeWorkspaceDown, workspaceOomKilledSince } from "./podDisruption.js";
 import { CGROUP_ROOT, OOM_NOTE_HEAD, OOM_NOTE_SH, oomKillsFn, oomLimitFn } from "./oomKills.js";
 import { podWaitStatus, setPodWaitStatus } from "./podReadiness.js";
@@ -855,7 +856,7 @@ function defaultKubeConfig(): KubeConfig {
   } else {
     kc.loadFromDefault();
   }
-  return kc;
+  return withRequestTimeout(kc);
 }
 
 // Re-export for symmetry with the fake.

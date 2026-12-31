@@ -22,6 +22,7 @@ import {
 } from "@kubernetes/client-node";
 
 import type { SandboxRef } from "../types.js";
+import { withRequestTimeout } from "./kubeTimeout.js";
 import type { PendingRestart, ProvisionedRef, WorkspaceProvisioner, WorkspaceRestartResult } from "./manager.js";
 import { formatError, logger } from "../log.js";
 import { diagnosePodWait } from "../exec/podDiagnosis.js";
@@ -1247,5 +1248,5 @@ export function defaultKubeConfig(): KubeConfig {
   } else {
     kc.loadFromDefault();
   }
-  return kc;
+  return withRequestTimeout(kc);
 }

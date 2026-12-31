@@ -251,6 +251,16 @@ describe("SDK client platform MCP tools (scooter-env)", () => {
     expect(mcp["scooter-env"]).toBeUndefined();
     expect(fq.calls[0].options.allowedTools as string[]).not.toContain("mcp__scooter-env");
   });
+
+  it("starts the CLI without waiting for MCP servers to connect", async () => {
+    const fq = fakeQuery();
+    const client = await mkClient(fq.queryImpl);
+    await client.newSession({ threadId: "c1" } as never);
+    await client.prompt({ prompt: [{ type: "text", text: "hi" }] } as never);
+
+    const env = fq.calls[0].options.env as Record<string, string>;
+    expect(env.MCP_CONNECTION_NONBLOCKING).toBe("1");
+  });
 });
 
 describe("SDK client native subagents (the CLI's Task/Agent tools)", () => {
