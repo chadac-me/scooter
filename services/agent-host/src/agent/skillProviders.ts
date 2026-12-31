@@ -16,7 +16,7 @@ export interface SkillProviderDef {
   brokerPath?: string;
   /** Seconds before the command is killed. */
   timeoutSec: number;
-  /** Seconds a message waits for it; a slower answer lands later. */
+  /** Seconds a message waits for a broker provider. */
   waitSec: number;
   description: string;
 }
@@ -77,8 +77,8 @@ export interface SkillProviderRegistryDeps {
   providers: readonly SkillProviderDef[];
   workspaceFor(conversationId: string): SandboxRef | undefined;
   connect(ref: SandboxRef): Promise<ProviderExec>;
-  /** Whether the pod answers now; absent means always. */
-  ready?(ref: SandboxRef): Promise<boolean>;
+  /** Cached workspace readiness; absent means always ready. */
+  ready?(ref: SandboxRef): boolean;
   /** GETs a broker path as the conversation, returning the body. */
   fetchBroker?(conversationId: string, path: string, signal: AbortSignal): Promise<string>;
 }
@@ -150,18 +150,18 @@ export function createSkillProviderRegistry(
     st.cache = { files: parseProvidedSkills(r.stdout), at: now() };
   }
 
-  /** One pod lookup; a failed check counts as ready. */
-  async function podReady(conversationId: string): Promise<boolean> {
+  const workspaceReady = (conversationId: string): boolean => {
     const ref = deps.workspaceFor(conversationId);
-    if (!ref || !deps.ready) return true;
-    return deps.ready(ref).catch(() => true);
-  }
+    return !!ref && (deps.ready?.(ref) ?? true);
+  };
 
   async function one(p: SkillProviderDef, conversationId: string, owner?: string): Promise<ProvidedSkillFile[]> {
     const st = stateFor(`${conversationId}\0${p.id}`);
     if (st.unsupported) return [];
     if (st.cache && now() - st.cache.at < ttlMs) return st.cache.files;
-    const cold = !viaBroker(p) && !(await podReady(conversationId));
+    const broker = viaBroker(p);
+    // Workspace commands run only when ready, never blocking.
+    if (!broker && !workspaceReady(conversationId)) return st.cache?.files ?? [];
     st.running ??= run(p, conversationId, owner, st)
       .catch((err) => {
         // A blip must not read as "no skills".
@@ -174,8 +174,7 @@ export function createSkillProviderRegistry(
       .finally(() => {
         st.running = undefined;
       });
-    // A cold pod's answer lands for a later message.
-    if (cold) return st.cache?.files ?? [];
+    if (!broker) return st.cache?.files ?? [];
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([
       st.running,

@@ -145,20 +145,25 @@ function fakePod(providers: SkillProviderDef[], handlers: Record<string, () => P
   return { registry, calls };
 }
 
+/** Lets background provider runs finish. */
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
 describe("skill provider registry", () => {
   it("runs each provider's script with the conversation on stdin, in id order", async () => {
     const { registry, calls } = fakePod([provider("b"), provider("a")], {
       "provide a": async () => answer(file("from-a")),
       "provide b": async () => answer(file("from-b")),
     });
+    expect(await registry.skills("c1", "alice"), "a command's answer lands on a later message").toEqual([]);
+    await settle();
     expect((await registry.skills("c1", "alice")).map((f) => f.name)).toEqual(["from-a", "from-b"]);
     expect(calls[0].command).toBe("bash");
     expect(JSON.parse(calls[0].stdin!)).toEqual({ conversation_id: "c1", owner: "alice" });
   });
 
-  it("does not hold a message past the provider's wait, and offers the late answer next time", async () => {
+  it("never holds a message for a workspace command, and offers its answer next time", async () => {
     let finish!: () => void;
-    const { registry, calls } = fakePod([provider("slow", { waitSec: 0.02 })], {
+    const { registry, calls } = fakePod([provider("slow", { waitSec: 60 })], {
       "provide slow": () => new Promise((resolve) => (finish = () => resolve(answer(file("late"))))),
     });
     const started = Date.now();
@@ -176,7 +181,10 @@ describe("skill provider registry", () => {
       "provide p": async () => (fail ? { stdout: "", stderr: "boom", exitCode: 1 } : answer(file("pdf"))),
     });
     await registry.skills("c1");
+    await settle();
     fail = true;
+    expect((await registry.skills("c1")).map((f) => f.name)).toEqual(["pdf"]);
+    await settle();
     expect((await registry.skills("c1")).map((f) => f.name)).toEqual(["pdf"]);
   });
 
@@ -185,6 +193,7 @@ describe("skill provider registry", () => {
       "provide p": async () => ({ stdout: "", stderr: "not found", exitCode: 127 }),
     });
     expect(await registry.skills("c1")).toEqual([]);
+    await settle();
     await registry.skills("c1");
     expect(calls).toHaveLength(1);
   });
@@ -200,25 +209,23 @@ describe("skill provider registry", () => {
     expect(calls).toEqual([]);
   });
 
-  it("does not wait on a cold pod, and offers its answer once the pod is up", async () => {
-    let finish!: () => void;
+  it("does not touch a workspace that isn't ready, and runs once it is", async () => {
     let podUp = false;
+    const connected: unknown[] = [];
     const registry = createSkillProviderRegistry(
       {
-        // The wait would hold the message for a minute if the cold check failed.
         providers: [provider("p", { waitSec: 60 })],
         workspaceFor: () => ({ name: "sb", namespace: "ns" }),
-        ready: async () => podUp,
-        connect: () => new Promise((resolve) => (finish = () => resolve({ execute: async () => answer(file("pdf")) }))),
+        ready: () => podUp,
+        connect: async () => (connected.push(1), { execute: async () => answer(file("pdf")) }),
       },
       { ttlMs: 60_000 },
     );
-    const started = Date.now();
     expect(await registry.skills("c1")).toEqual([]);
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(connected, "nothing reached the workspace").toEqual([]);
     podUp = true;
-    finish();
-    await new Promise((r) => setTimeout(r, 0));
+    expect(await registry.skills("c1")).toEqual([]);
+    await settle();
     expect((await registry.skills("c1")).map((f) => f.name)).toEqual(["pdf"]);
   });
 
@@ -228,7 +235,7 @@ describe("skill provider registry", () => {
     const registry = createSkillProviderRegistry({
       providers: [provider("board", { command: undefined, brokerPath: "kanban/skills" })],
       workspaceFor: () => ({ name: "sb", namespace: "ns" }),
-      ready: async () => false,
+      ready: () => false,
       connect: async () => (connected.push(1), { execute: async () => ok() }),
       fetchBroker: async (conv, path) => (fetched.push([conv, path]), JSON.stringify({ skills: [file("board-stages")] })),
     });
@@ -259,6 +266,8 @@ describe("echo's sample provider", () => {
       workspaceFor: () => ({ name: "sb", namespace: "ns" }),
       connect: async () => localExec,
     });
+    await registry.skills("c1", "alice");
+    await settle();
     const files = await registry.skills("c1", "alice");
     const { skills, dropped } = pickProvidedSkills(files, new Set(["agent-tools"]));
     expect(dropped).toEqual([]);

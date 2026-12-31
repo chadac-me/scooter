@@ -65,6 +65,8 @@ export interface McpServerRegistry {
   /** The declared servers, or [] when the pod cannot be read. */
   list(conversationId: string, opts?: { force?: boolean }): Promise<McpServerDescriptor[]>;
   get(conversationId: string, name: string): Promise<McpServerDescriptor | null>;
+  /** The last list read, however old; never touches the pod. */
+  known(conversationId: string): McpServerDescriptor[] | undefined;
   /** The declared servers whose units are active; throws when the pod cannot be read. */
   running(conversationId: string): Promise<McpServerDescriptor[]>;
   isRunning(conversationId: string, name: string): Promise<boolean>;
@@ -215,6 +217,9 @@ export function createMcpServerRegistry(
     async get(conversationId, name) {
       return (await list(conversationId)).find((d) => d.name === name) ?? null;
     },
+    known(conversationId) {
+      return cache.get(conversationId)?.descriptors;
+    },
     async running(conversationId) {
       const declared = await read(conversationId);
       if (declared.length === 0) return [];
@@ -260,7 +265,9 @@ export function createMcpServerRegistry(
       }
     },
     invalidate(conversationId) {
-      cache.delete(conversationId);
+      // Stale, not gone, so `known` still answers.
+      const entry = cache.get(conversationId);
+      if (entry) cache.set(conversationId, { ...entry, at: -Infinity });
     },
   };
   return registry;

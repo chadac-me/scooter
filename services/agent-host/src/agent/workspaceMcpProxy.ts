@@ -3,7 +3,7 @@
  * (`mcpServers.<name>`). The agent connects to a stable agent-host URL per server
  * with its conversation token; each request is resolved to the server's current pod
  * IP and port, so neither a suspend/resume nor a renumbered port changes the URL the
- * session holds. Responses are streamed, never buffered.
+ * session holds. Responses are streamed, never buffered. It reads cached state only.
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -25,16 +25,24 @@ export interface WorkspaceMcpProxyDeps {
   baseUrl: string;
   /** Resolve and verify the caller's conversation token to a conversation id, or undefined. */
   resolveConversation(req: IncomingMessage): string | undefined;
-  /** The declared server, or null when there is none by that name. */
-  serverFor(conversationId: string, name: string): Promise<McpServerDescriptor | null>;
-  /** Look up the conversation pod's IP; throws when the pod is not running. */
-  podIPFor(conversationId: string): Promise<string>;
-  /** Forget cached manifest state after a failed upstream call. */
-  invalidate(conversationId: string): void;
+  /** Last known server; null if undeclared, undefined if never read. */
+  serverFor(conversationId: string, name: string): McpServerDescriptor | null | undefined;
+  /** The pod's IP, only while the workspace is ready. */
+  podIPFor(conversationId: string): string | undefined;
+  /** An upstream call failed. */
+  failed(conversationId: string): void;
 }
 
-/** A looked-up pod IP is reused this long; a connect error drops it. */
-const POD_IP_TTL_MS = 30_000;
+/** goose's session start waits on the handshake, so bound it. */
+export const HANDSHAKE_DEADLINE_MS = 1_000;
+
+/** What an agent sends while loading a server. */
+const HANDSHAKE = new Set(["initialize", "notifications/initialized", "tools/list", "ping"]);
+
+const isHandshake = (body: unknown): boolean => {
+  const msgs = Array.isArray(body) ? body : [body];
+  return msgs.length > 0 && msgs.every((m) => HANDSHAKE.has((m as { method?: unknown } | null)?.method as string));
+};
 
 /** Hop-by-hop headers, and the agent's credential meant for this proxy. */
 const DROP = new Set([
@@ -50,16 +58,6 @@ const DROP = new Set([
 ]);
 
 export function createWorkspaceMcpProxy(deps: WorkspaceMcpProxyDeps): WorkspaceMcpProxy {
-  const podIPs = new Map<string, { ip: string; at: number }>();
-
-  const podIPFor = async (conversationId: string): Promise<string> => {
-    const hit = podIPs.get(conversationId);
-    if (hit && Date.now() - hit.at < POD_IP_TTL_MS) return hit.ip;
-    const ip = await deps.podIPFor(conversationId);
-    podIPs.set(conversationId, { ip, at: Date.now() });
-    return ip;
-  };
-
   const fail = (res: ServerResponse, status: number, message: string) => {
     res.statusCode = status;
     res.end(message);
@@ -74,15 +72,11 @@ export function createWorkspaceMcpProxy(deps: WorkspaceMcpProxyDeps): WorkspaceM
       const conversationId = deps.resolveConversation(req);
       if (!conversationId) return fail(res, 401, "missing or invalid conversation token");
 
-      const server = await deps.serverFor(conversationId, name);
+      const podIP = deps.podIPFor(conversationId);
+      if (!podIP) return fail(res, 503, "the workspace is not ready");
+      const server = deps.serverFor(conversationId, name);
+      if (server === undefined) return fail(res, 503, "the workspace's MCP servers are not known yet");
       if (!server) return fail(res, 404, `no MCP server named ${JSON.stringify(name)} is declared in this workspace`);
-
-      let podIP: string;
-      try {
-        podIP = await podIPFor(conversationId);
-      } catch (err) {
-        return fail(res, 503, `the workspace is not running: ${describeError(err)}`);
-      }
 
       const headers: Record<string, string> = {};
       for (const [k, v] of Object.entries(req.headers)) {
@@ -94,26 +88,31 @@ export function createWorkspaceMcpProxy(deps: WorkspaceMcpProxyDeps): WorkspaceM
       // An agent leaving an SSE stream must not leave it open upstream.
       const gone = new AbortController();
       res.on("close", () => gone.abort());
+      // Bounds the wait for headers, not the stream.
+      const late = new AbortController();
+      const deadline = isHandshake(body) ? setTimeout(() => late.abort(), HANDSHAKE_DEADLINE_MS) : undefined;
       let upstreamRes: Response;
       try {
         upstreamRes = await fetch(upstream, {
           method: req.method ?? "POST",
           headers,
           body: body === undefined ? undefined : JSON.stringify(body),
-          signal: gone.signal,
+          signal: AbortSignal.any([gone.signal, late.signal]),
         });
       } catch (err) {
         if (gone.signal.aborted) return;
-        // The pod or port may have moved; re-resolve both.
-        podIPs.delete(conversationId);
-        deps.invalidate(conversationId);
+        // The pod or port may have moved.
+        deps.failed(conversationId);
         log.warn("could not reach a workspace MCP server", {
           conversation_id: conversationId,
           server: name,
           upstream,
           error: formatError(err),
         });
-        return fail(res, 502, `could not reach workspace MCP server ${JSON.stringify(name)}: ${describeError(err)}`);
+        const why = late.signal.aborted ? `no answer within ${HANDSHAKE_DEADLINE_MS} ms` : describeError(err);
+        return fail(res, 502, `could not reach workspace MCP server ${JSON.stringify(name)}: ${why}`);
+      } finally {
+        clearTimeout(deadline);
       }
 
       res.statusCode = upstreamRes.status;

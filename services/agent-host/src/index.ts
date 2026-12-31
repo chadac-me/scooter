@@ -81,7 +81,8 @@ import { bumpWorkspaceEpoch, createEpochConnector, workspaceEpoch } from "./exec
 import { failedPodWait, formatPodWait, podWaitStatus } from "./exec/podReadiness.js";
 import { createLocalSandboxApiClient } from "./exec/localExec.js";
 import { oomKillNote } from "./exec/oomKills.js";
-import { resolvePodTarget, workspaceContainerOomSince, workspacePodReady, waitForWorkspacePod } from "./exec/k8sExec.js";
+import { createWorkspacePodWatch, probeWorkspacePods, resolvePodTarget, workspaceContainerOomSince, waitForWorkspacePod } from "./exec/k8sExec.js";
+import { createWorkspaceAvailability } from "./agent/workspaceAvailability.js";
 import { createWake, createWebServiceProxy } from "./proxy/webServiceProxy.js";
 import { createAcpSocket } from "./acp/conversationSocket.js";
 import { workspaceOriginsFromEnv } from "./proxy/workspaceOrigin.js";
@@ -662,6 +663,15 @@ export async function main(
   }
   // Claim source for the append fence and mode stamp, bound later.
   let observedGeneration: ((id: SessionId) => number | undefined) | undefined;
+  // Workspace readiness from one pod watch; none when faked.
+  const availability = config.fakeWorkspace
+    ? undefined
+    : createWorkspaceAvailability({
+        watch: createWorkspacePodWatch(config.namespace),
+        probe: () => probeWorkspacePods(config.namespace),
+      });
+  availability?.start();
+  const workspaceIsReady = (ref: SandboxRef) => (availability ? availability.state(ref) === "ready" : true);
   // The provisioner: noop for a fake workspace (which has no CR to size), else the k8s
   // provisioner, kept typed because it also exposes the size ops.
   const k8sProvisioner: K8sProvisioner | null = config.fakeWorkspace
@@ -1329,7 +1339,7 @@ export async function main(
       hooks,
       ...(mine ? { userHooks: async () => (await mine.listEnabled(owner!)).map(userHookDef) } : {}),
       exec,
-      ...(config.fakeWorkspace ? {} : { workspaceReady: () => workspacePodReady(sandbox) }),
+      ...(config.fakeWorkspace ? {} : { workspaceReady: async () => workspaceIsReady(sandbox) }),
       disabled: async () => {
         if (!userHookSettings || !owner) return new Set<string>();
         const choices = await userHookSettings.list(owner);
@@ -1408,7 +1418,7 @@ export async function main(
     providers: skillProviders,
     workspaceFor: (id) => sessions.get(id)?.sandbox,
     connect: (ref) => connectWorkspace(ref, { readyDeadlineMs: podWaitMs }),
-    ready: (ref) => workspacePodReady(ref),
+    ready: workspaceIsReady,
     ...(brokerUrl && convTokenSecret ? { fetchBroker: fetchBrokerAs } : {}),
   });
 
@@ -2040,18 +2050,30 @@ export async function main(
         workspaceFor: (id) => sessions.get(id)?.sandbox,
         connect: (ref) => connectWorkspace(ref, { readyDeadlineMs: podWaitMs }),
       });
+  const workspaceRef = (id: string) => sessions.get(id as SessionId)?.sandbox;
+  // Refreshes caches in the background so the next turn has them.
+  availability?.onReady((workspace) => {
+    for (const c of sessions.list()) {
+      if (workspaceRef(c.id)?.name !== workspace) continue;
+      void workspaceMcpServers?.list(c.id, { force: true });
+      void skillProviderRegistry.skills(c.id, c.owner);
+    }
+  });
   const workspaceMcpProxy =
     workspaceMcpServers && mcpEndpoint && convTokenSecret
       ? createWorkspaceMcpProxy({
           baseUrl: process.env.AGENT_SELF_MODIFY_MCP_URL ?? `http://127.0.0.1:${config.port}`,
           resolveConversation: (req) => resolveConversation(req, convTokenSecret),
-          serverFor: (id, name) => workspaceMcpServers.get(id, name),
-          podIPFor: async (id) => {
-            const ref = sessions.get(id)?.sandbox;
-            if (!ref) throw new Error(`no workspace for conversation ${id}`);
-            return (await resolvePodTarget(ref)).podIP;
+          serverFor: (id, name) => {
+            const known = workspaceMcpServers.known(id);
+            return known && (known.find((d) => d.name === name) ?? null);
           },
-          invalidate: (id) => workspaceMcpServers.invalidate(id),
+          podIPFor: (id) => availability?.podTarget(workspaceRef(id))?.podIP,
+          failed: (id) => {
+            const ref = workspaceRef(id);
+            if (ref) availability?.failed(ref);
+            workspaceMcpServers.invalidate(id);
+          },
         })
       : undefined;
 
@@ -2736,6 +2758,7 @@ export async function main(
     if (jobCleanupTimer) clearInterval(jobCleanupTimer);
     if (jobWatchTimer) clearInterval(jobWatchTimer);
     if (subagentWatchTimer) clearInterval(subagentWatchTimer);
+    availability?.stop();
     await metrics.shutdown();
     await server.close();
     ownership?.stop(); // end the assignment LISTEN (multi-replica only)

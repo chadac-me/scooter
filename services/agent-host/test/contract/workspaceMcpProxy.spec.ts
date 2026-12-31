@@ -47,9 +47,9 @@ async function front(over: Partial<WorkspaceMcpProxyDeps> & { port?: number } = 
   const deps: WorkspaceMcpProxyDeps = {
     baseUrl: "http://agent-host",
     resolveConversation: (req: IncomingMessage) => (req.headers.authorization === "Bearer good" ? "conv-1" : undefined),
-    serverFor: vi.fn(async (_c: string, name: string) => (name === "alpha" ? desc(over.port ?? 1) : null)),
-    podIPFor: vi.fn(async () => "127.0.0.1"),
-    invalidate: vi.fn(),
+    serverFor: vi.fn((_c: string, name: string) => (name === "alpha" ? desc(over.port ?? 1) : null)),
+    podIPFor: vi.fn(() => "127.0.0.1"),
+    failed: vi.fn(),
     ...over,
   };
   const proxy = createWorkspaceMcpProxy(deps);
@@ -69,9 +69,9 @@ describe("workspace MCP proxy", () => {
     const proxy = createWorkspaceMcpProxy({
       baseUrl: "http://127.0.0.1:8080/",
       resolveConversation: () => undefined,
-      serverFor: async () => null,
-      podIPFor: async () => "",
-      invalidate: () => {},
+      serverFor: () => null,
+      podIPFor: () => undefined,
+      failed: () => {},
     });
     expect(proxy.urlFor("alpha")).toBe("http://127.0.0.1:8080/workspace-mcp/alpha");
   });
@@ -102,7 +102,7 @@ describe("workspace MCP proxy", () => {
         res.end('{"jsonrpc":"2.0","id":1,"result":{}}');
       });
     });
-    const f = await front({ port: upstream, serverFor: async () => desc(upstream, { path: "/custom" }) });
+    const f = await front({ port: upstream, serverFor: () => desc(upstream, { path: "/custom" }) });
     const res = await fetch(f.url("alpha"), {
       method: "POST",
       headers: { ...auth, "mcp-session-id": "s-1" },
@@ -153,32 +153,53 @@ describe("workspace MCP proxy", () => {
     await closed;
   });
 
-  it("reuses the pod IP across requests", async () => {
-    const upstream = await listen((_req, res) => res.end("{}"));
-    const f = await front({ port: upstream });
-    await fetch(f.url("alpha"), { method: "POST", headers: auth, body: "{}" });
-    await fetch(f.url("alpha"), { method: "POST", headers: auth, body: "{}" });
-    expect(f.deps.podIPFor).toHaveBeenCalledTimes(1);
-  });
-
-  it("502s an unreachable server with the reason, and looks everything up again next time", async () => {
+  it("502s an unreachable server with the reason, and reports the failure", async () => {
     const f = await front({ port: await closedPort() });
     const res = await fetch(f.url("alpha"), { method: "POST", headers: auth, body: "{}" });
     expect(res.status).toBe(502);
     expect(await res.text()).toContain("ECONNREFUSED");
-    expect(f.deps.invalidate).toHaveBeenCalledWith("conv-1");
-    await fetch(f.url("alpha"), { method: "POST", headers: auth, body: "{}" });
-    expect(f.deps.podIPFor, "the cached pod IP was dropped").toHaveBeenCalledTimes(2);
+    expect(f.deps.failed).toHaveBeenCalledWith("conv-1");
   });
 
-  it("503s when the workspace is not running", async () => {
-    const f = await front({
-      podIPFor: async () => {
-        throw new Error("no ready pod");
-      },
+  it("gives a hung pod 1 s to answer a handshake", async () => {
+    // Accepts the request and never answers.
+    const upstream = await listen(() => {});
+    const f = await front({ port: upstream });
+    const t0 = Date.now();
+    const res = await fetch(f.url("alpha"), {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }),
     });
+    expect(res.status).toBe(502);
+    expect(await res.text()).toContain("no answer within 1000 ms");
+    expect(Date.now() - t0).toBeLessThan(2_000);
+    expect(f.deps.failed).toHaveBeenCalledWith("conv-1");
+  });
+
+  it("waits as long as a tool call takes", async () => {
+    const upstream = await listen((_req, res) => void setTimeout(() => res.end("{}"), 1_300));
+    const f = await front({ port: upstream });
+    const res = await fetch(f.url("alpha"), {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call" }),
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("503s at once when the workspace is not ready", async () => {
+    const f = await front({ podIPFor: () => undefined });
     const res = await fetch(f.url("alpha"), { method: "POST", headers: auth, body: "{}" });
     expect(res.status).toBe(503);
-    expect(await res.text()).toContain("no ready pod");
+    expect(await res.text()).toContain("not ready");
+    expect(f.deps.serverFor).not.toHaveBeenCalled();
+  });
+
+  it("503s while the workspace's servers have never been read", async () => {
+    const f = await front({ serverFor: () => undefined });
+    const res = await fetch(f.url("alpha"), { method: "POST", headers: auth, body: "{}" });
+    expect(res.status).toBe(503);
+    expect(await res.text()).toContain("not known yet");
   });
 });
