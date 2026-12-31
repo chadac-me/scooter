@@ -1,0 +1,7 @@
+html, body { margin: 0; height: 100%; font-family: Inter, system-ui, sans-serif; }
+body { display: flex; flex-direction: column; }
+.bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid #e0e0e0; font-size: 13px; }
+.bar select, .bar button { font: inherit; padding: 3px 8px; }
+.bar a { color: inherit; }
+#status { margin-left: auto; color: #b45309; }
+#app { flex: 1; min-height: 0; position: relative; }
