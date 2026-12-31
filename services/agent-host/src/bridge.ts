@@ -28,7 +28,7 @@ import { createTitleExtractor } from "./agent/titleMarker.js";
 import { MessageTagRouter } from "./agent/messageTags.js";
 import { buildHistoryPreamble } from "./agent/transcript.js";
 import { modelAllowedFor, defaultFor, type ModelCatalog } from "./agent/models.js";
-import { fingerprintOffered, type OfferedMcpServer } from "./agent/mcpServerRegistry.js";
+import { fingerprintOffered, WORKSPACE_PREFIX, type OfferedMcpServer } from "./agent/mcpServerRegistry.js";
 
 import { errorCode, errorText, formatError, logger } from "./log.js";
 import type { HookEvent, HookFolder, HookOutcome, HookRunner } from "./hooks/types.js";
@@ -228,6 +228,8 @@ interface ReadySession {
   client: AcpClient;
   acpSessionId: string;
   mcpFingerprint: string;
+  /** Offered servers the agent failed to load. */
+  mcpFailed: readonly string[];
   /** Skills the session started with, compared every run. */
   skillsFingerprint: string;
   /** Shown the conversation's history at least once. */
@@ -617,6 +619,9 @@ export interface BridgeDeps {
 
   /** Max ms a run waits on resolveMcpServers (default 1_000). */
   mcpResolveWaitMs?: number;
+
+  /** Cached workspace readiness; absent means always ready. */
+  workspaceUp?: () => boolean;
 
   /** Liveness probe cadence for a run in flight: the run is force-terminated only when
    *  `acpClient.isAlive()` reports the agent process dead, never on silence alone
@@ -1986,7 +1991,8 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
   /** A failed resolve keeps the last known set. */
   const refreshMcp = (): Promise<void> => {
     const resolve = deps.resolveMcpServers;
-    if (!resolve) return Promise.resolve();
+    // A workspace that isn't ready can't answer, so keep the last known set.
+    if (!resolve || deps.workspaceUp?.() === false) return Promise.resolve();
     mcpResolving ??= resolve(conversationId)
       .then((servers) => {
         mcpKnown = servers;
@@ -2010,6 +2016,15 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     clearTimeout(timer);
     return mcpKnown;
   };
+
+  /** What `provider` is offered: no workspace server while it would block on one. */
+  const offeredFor = (provider: AcpProvider, known: readonly OfferedMcpServer[]): OfferedMcpServer[] => {
+    const usable =
+      provider.hotMcp || deps.workspaceUp?.() !== false ? known : known.filter((s) => !s.name.startsWith(WORKSPACE_PREFIX));
+    return provider.mcpServersFor ? provider.mcpServersFor(conversationId, usable) : [...usable];
+  };
+  // Fingerprints already rebuilt once for a failed load, per provider.
+  const failedRetried = new Map<string, string>();
 
   // Lazily ready one client per provider (initialize, newSession, hooks wired once), cached
   // by provider id; a failed init drops the entry.
@@ -2035,16 +2050,15 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
           : deps.model;
       // BYO tunnel names derive from the resolved set.
       const known = await currentMcp();
-      const resolved = provider.mcpServersFor
-        ? provider.mcpServersFor(conversationId, known ?? [])
-        : (known ?? (deps.config.mcpServers as OfferedMcpServer[] | undefined));
-      const mcpServers = resolved;
+      const resolved = known || provider.mcpServersFor
+        ? offeredFor(provider, known ?? [])
+        : (deps.config.mcpServers as OfferedMcpServer[] | undefined);
       // Remember what this session was created with, so a later run can tell whether the
       // workspace's set changed.
       const mcpFingerprint = fingerprintOffered((resolved ?? []) as OfferedMcpServer[]);
-      const { sessionId: sid } = await client.newSession({
+      const { sessionId: sid, failedMcp } = await client.newSession({
         cwd: deps.config.cwd,
-        mcpServers,
+        mcpServers: resolved,
         model,
         // A provider that cannot read this pod's filesystem takes the skills as data and
         // writes its own .claude/skills.
@@ -2131,7 +2145,17 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
         if (!optionId) return { cancelled: true as const };
         return result ? { optionId, result } : { optionId };
       });
-      return { client, acpSessionId: sid, historySeeded: false, mcpFingerprint, skillsFingerprint: skillsFingerprint(skills) };
+      if (failedMcp?.length) {
+        log.warn("the agent failed to load MCP servers", { conversation_id: conversationId, provider: provider.id, servers: failedMcp });
+      }
+      return {
+        client,
+        acpSessionId: sid,
+        historySeeded: false,
+        mcpFingerprint,
+        mcpFailed: failedMcp ?? [],
+        skillsFingerprint: skillsFingerprint(skills),
+      };
     })();
     readySessions.set(provider.id, ready);
     const built = ready;
@@ -2153,7 +2177,7 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
     const providerId = provider.id;
     const cached = readySessions.get(providerId);
     if (!cached) return; // nothing cached: the next readyProvider builds it fresh anyway
-    let settled: { client: AcpClient; mcpFingerprint: string };
+    let settled: ReadySession;
     try {
       settled = await cached;
     } catch (err) {
@@ -2161,16 +2185,21 @@ export function createSessionBridge(deps: BridgeDeps): SessionBridge {
       debug("[bridge] dropSessionIfMcpChanged: cached session had failed (%s)", formatError(err));
       return;
     }
-    // The workspace never answered: keep the session.
+    // The workspace never answered, or is down: keep the session.
     const known = await currentMcp();
-    if (!known) return;
+    if (!known || deps.workspaceUp?.() === false) return;
+    const next = fingerprintOffered(offeredFor(provider, known));
+    const changed = next !== settled.mcpFingerprint;
+    // A failed load is retried once per set, so a broken server can't rebuild every turn.
+    const retry = !changed && settled.mcpFailed.length > 0 && failedRetried.get(providerId) !== next;
     // An ended run must not close the retry's session.
-    const offered = provider.mcpServersFor ? provider.mcpServersFor(conversationId, known) : known;
-    if (fingerprintOffered(offered) === settled.mcpFingerprint || abandoned?.()) return;
-    log.info("workspace MCP servers changed; rebuilding the agent session", {
-      conversation_id: conversationId,
-      provider: providerId,
-    });
+    if ((!changed && !retry) || abandoned?.()) return;
+    if (retry) failedRetried.set(providerId, next);
+    else failedRetried.delete(providerId);
+    log.info(
+      retry ? "retrying MCP servers the agent failed to load; rebuilding the agent session" : "workspace MCP servers changed; rebuilding the agent session",
+      { conversation_id: conversationId, provider: providerId, ...(retry ? { servers: settled.mcpFailed } : {}) },
+    );
     readySessions.delete(providerId);
     // Close the old client so its process does not linger, without letting a failed close
     // abort the rebuild.

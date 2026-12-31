@@ -32,7 +32,7 @@ import { debug, debugError } from "../debug.js";
 import { filterCancelRequests } from "./cancelRequestFilter.js";
 import { fixSetModelMethod } from "./setModelMethod.js";
 import { installAcpSdkErrorLog } from "./sdkErrorLog.js";
-import { assertOnlyOffered, enabledExtensions, tapAgentInfo, type AgentInfo } from "./gooseExtensions.js";
+import { assertOnlyOffered, enabledExtensions, failedExtensions, tapAgentInfo, type AgentInfo } from "./gooseExtensions.js";
 import type { OfferedMcpServer } from "../agent/mcpServerRegistry.js";
 import { logger, type Logger } from "../log.js";
 
@@ -48,6 +48,12 @@ export interface InitializeParams {
 export interface ClientCapabilities {
   fs: { readTextFile: boolean; writeTextFile: boolean };
   terminal: boolean;
+}
+
+export interface NewSessionResult {
+  sessionId: string;
+  /** Offered MCP servers the agent reported failing to load. */
+  failedMcp?: string[];
 }
 
 export interface NewSessionParams {
@@ -130,7 +136,7 @@ export type PermissionAnswer = { optionId: string; result?: Record<string, unkno
 
 export interface AcpClient {
   initialize(params: InitializeParams): Promise<{ protocolVersion: number }>;
-  newSession(params: NewSessionParams): Promise<{ sessionId: string }>;
+  newSession(params: NewSessionParams): Promise<NewSessionResult>;
   prompt(params: PromptParams): Promise<{ stopReason: string }>;
   cancel(sessionId: string): Promise<void>;
   /** Best-effort kill of every live workspace terminal for this client, stopping a running command rather than only future ones.
@@ -393,7 +399,8 @@ export async function createAcpClient(deps: AcpClientDeps): Promise<AcpClient> {
       });
       try {
         assertOnlyOffered(agentInfo, res._meta, allowed);
-        if (!deps.sessionAs) return { sessionId: res.sessionId };
+        const failedMcp = failedExtensions(res._meta);
+        if (!deps.sessionAs) return { sessionId: res.sessionId, failedMcp };
         // goose builds the row; we only rename it, then load.
         renameGooseSession(deps.sessionAs.dbPath, res.sessionId, deps.sessionAs.id);
         const loaded = await conn.loadSession({
@@ -402,7 +409,7 @@ export async function createAcpClient(deps: AcpClientDeps): Promise<AcpClient> {
           mcpServers: offered as never,
         });
         assertOnlyOffered(agentInfo, loaded._meta, allowed);
-        return { sessionId: deps.sessionAs.id };
+        return { sessionId: deps.sessionAs.id, failedMcp };
       } catch (e) {
         stopping = true;
         await closeChild(child);

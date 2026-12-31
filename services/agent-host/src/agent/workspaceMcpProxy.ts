@@ -93,6 +93,7 @@ export function createWorkspaceMcpProxy(deps: WorkspaceMcpProxyDeps): WorkspaceM
       const deadline = isHandshake(body) ? setTimeout(() => late.abort(), HANDSHAKE_DEADLINE_MS) : undefined;
       let upstreamRes: Response;
       try {
+        // turn-path: deadline
         upstreamRes = await fetch(upstream, {
           method: req.method ?? "POST",
           headers,

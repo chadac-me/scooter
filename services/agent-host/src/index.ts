@@ -2768,7 +2768,7 @@ export async function main(
 
   function makeBridge(
     conversationId: string,
-    sandbox: SandboxRef,
+    workspace: SandboxRef,
     cfg: AgentHostConfig,
     model: string | undefined,
     metrics: MetricsSink,
@@ -2783,12 +2783,12 @@ export async function main(
     const exec = createWorkspaceExecBackend(
       config.fakeWorkspace
         ? createLocalSandboxApiClient()
-        : deferredSandboxApi(sandbox, podWaitMs, healingResume(conversationId as SessionId, sandbox), () =>
+        : deferredSandboxApi(workspace, podWaitMs, healingResume(conversationId as SessionId, workspace), () =>
             sessions.workspaceGeneration(conversationId as SessionId),
           ),
       { commandTimeoutMs: config.commandTimeoutMs },
     );
-    const hookRunner = hookRunnerFor(conversationId, exec, sandbox, owner);
+    const hookRunner = hookRunnerFor(conversationId, exec, workspace, owner);
     // Any of the owner's hooks could be PreToolUse.
     const hasPreToolHooks = (config.hooks ?? []).some((h) => h.event === "PreToolUse") || (!!userHookStore && !!owner);
     const floorTag = floorTagOf(config);
@@ -3058,6 +3058,8 @@ export async function main(
     const floorProvider: AcpProvider = {
       id: usingClaude ? "sdk-claude" : "bedrock-goose",
       kind: usingClaude ? "claude" : "goose",
+      // The CLI connects with MCP_CONNECTION_NONBLOCKING; goose waits on each server.
+      hotMcp: usingClaude,
       priority: 0,
       // The model namespace this provider serves: goose = Bedrock ids, the in-cluster SDK =
       // API ids under "claude-code", goose's Copilot provider = Copilot ids under "copilot".
@@ -3105,11 +3107,12 @@ export async function main(
     const bridge = createSessionBridge({
       conversationId,
       workspaceReady,
+      ...(config.fakeWorkspace ? {} : { workspaceUp: () => workspaceIsReady(workspace) }),
       runGate,
       workspaceGate,
-      workspaceNotReady: () => failedPodWait(sandbox),
+      workspaceNotReady: () => failedPodWait(workspace),
       workspaceWaiting: () => {
-        const w = podWaitStatus(sandbox);
+        const w = podWaitStatus(workspace);
         return w && formatPodWait(w);
       },
       config: {
@@ -3120,7 +3123,7 @@ export async function main(
         sensitiveTools: config.sensitiveTools,
         gatedCardKinds: config.gatedCardKinds,
         agent: cfg.agent,
-        sandbox,
+        sandbox: workspace,
         mcpServers,
       },
       exec,

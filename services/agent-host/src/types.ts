@@ -23,7 +23,7 @@ export interface SessionConfig {
   /** Model/provider config passed through to the agent (env/flags). */
   agent: AgentLaunchConfig;
   /** How to reach the session's workspace pod for exec. */
-  sandbox: SandboxRef;
+  sandbox?: SandboxRef;
   /** MCP servers offered to the agent on newSession, passed through ACP. */
   mcpServers?: unknown[];
   /** Display name the agent goes by, needed to build the prompt a BYO container is sent. */
