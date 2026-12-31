@@ -51,7 +51,7 @@ describe("resume-on-missing-pod after end()", () => {
     try {
       const { provisioner, sessions } = harness(root);
       const conv = await sessions.start("thread-ended-1");
-      const ensure = resumeUnlessEnded(sessions, provisioner, conv.id, conv.sandbox);
+      const ensure = resumeUnlessEnded(sessions, provisioner, conv.id, conv.workspace);
       await sessions.end(conv.id);
 
       expect(sessions.isEnded?.(conv.id)).toBe(true);
@@ -68,8 +68,8 @@ describe("resume-on-missing-pod after end()", () => {
       const { provisioner, sessions } = harness(root);
       const conv = await sessions.start("thread-live-1");
       expect(sessions.isEnded?.(conv.id)).toBe(false);
-      await resumeUnlessEnded(sessions, provisioner, conv.id, conv.sandbox)();
-      expect(provisioner.resume).toHaveBeenCalledWith(conv.sandbox);
+      await resumeUnlessEnded(sessions, provisioner, conv.id, conv.workspace)();
+      expect(provisioner.resume).toHaveBeenCalledWith(conv.workspace);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -80,7 +80,7 @@ describe("resume-on-missing-pod after end()", () => {
     try {
       const { provisioner, sessions } = harness(root);
       const conv = await sessions.start("thread-suspended-1");
-      const ensure = resumeUnlessEnded(sessions, provisioner, conv.id, conv.sandbox);
+      const ensure = resumeUnlessEnded(sessions, provisioner, conv.id, conv.workspace);
       await sessions.suspend(conv.id);
 
       // Only revive() may bring it back, since it also claims the row.
@@ -100,9 +100,9 @@ describe("resume-on-missing-pod after end()", () => {
 
       const sleep = vi.fn(async () => {});
       await expect(
-        pollForReadyPod(conv.sandbox, {
+        pollForReadyPod(conv.workspace, {
           listCandidates: async () => [],
-          ensureRunning: resumeUnlessEnded(sessions, provisioner, conv.id, conv.sandbox),
+          ensureRunning: resumeUnlessEnded(sessions, provisioner, conv.id, conv.workspace),
           sleep,
           deadlineMs: 90_000,
         }),
@@ -123,9 +123,9 @@ describe("resume-on-missing-pod after end()", () => {
       await sessions.suspend(conv.id);
 
       const sleep = vi.fn(async () => {});
-      const err = await pollForReadyPod(conv.sandbox, {
+      const err = await pollForReadyPod(conv.workspace, {
         listCandidates: async () => [],
-        ensureRunning: resumeUnlessEnded(sessions, provisioner, conv.id, conv.sandbox),
+        ensureRunning: resumeUnlessEnded(sessions, provisioner, conv.id, conv.workspace),
         sleep,
         deadlineMs: 90_000,
       }).catch((e: unknown) => e);
@@ -173,7 +173,7 @@ describe("resume-on-missing-pod after end() on ANOTHER replica", () => {
       const { provisioner, sessions } = harness(root); // replica B: never ends the conversation
       const conv = await sessions.start("thread-x-1");
       rows.add(conv.id);
-      const ensure = resumeUnlessEnded(sessions, provisioner, conv.id, conv.sandbox, registry);
+      const ensure = resumeUnlessEnded(sessions, provisioner, conv.id, conv.workspace, registry);
 
       rows.delete(conv.id); // replica A's end()
       expect(sessions.isEnded?.(conv.id)).toBe(false);
@@ -191,11 +191,11 @@ describe("resume-on-missing-pod after end() on ANOTHER replica", () => {
       const { provisioner, sessions } = harness(root);
       const conv = await sessions.start("thread-x-2");
       rows.add(conv.id);
-      await resumeUnlessEnded(sessions, provisioner, conv.id, conv.sandbox, registry)();
+      await resumeUnlessEnded(sessions, provisioner, conv.id, conv.workspace, registry)();
       expect(provisioner.resume).toHaveBeenCalledTimes(1);
 
       const broken = { get: async () => Promise.reject(new Error("pg down")) };
-      await resumeUnlessEnded(sessions, provisioner, conv.id, conv.sandbox, broken)();
+      await resumeUnlessEnded(sessions, provisioner, conv.id, conv.workspace, broken)();
       expect(provisioner.resume).toHaveBeenCalledTimes(2);
     } finally {
       rmSync(root, { recursive: true, force: true });

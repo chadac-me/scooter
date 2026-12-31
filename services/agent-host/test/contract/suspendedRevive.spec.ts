@@ -327,7 +327,7 @@ describe("broker-shaped AWS request against a recovered conversation", () => {
 
       const found = await sessions.getByWorkspaceKey(shortId("legacy-1"));
       expect(found?.id).toBe("legacy-1");
-      expect(found?.sandbox.name).toBe(`conv-${shortId("legacy-1")}`);
+      expect(found?.workspaceName).toBe(`conv-${shortId("legacy-1")}`);
     } finally {
       await removeRoot(root);
     }

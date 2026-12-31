@@ -150,7 +150,7 @@ function view(c: Conversation, now = Date.now()) {
     userTitled: c.userTitled ?? false,
     starred: c.starred ?? false,
     visibility: c.visibility ?? "shared",
-    sandbox: { name: c.sandbox.name, namespace: c.sandbox.namespace },
+    sandbox: { name: c.workspaceName, namespace: c.workspace?.namespace ?? "" },
   };
 }
 
@@ -2196,7 +2196,7 @@ export function createManagementApi(deps: ManagementDeps): Router {
     mountContribApi(r, {
       conversationKey: async (id) => {
         const conv = sessions.get(id) ?? (await sessions.getByWorkspaceKey(id));
-        return conv ? workspaceKey(conv.sandbox.name) : null;
+        return conv ? workspaceKey(conv.workspaceName) : null;
       },
       authEnforced: deps.authEnforced,
       ...deps.contribApi,

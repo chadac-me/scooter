@@ -69,7 +69,7 @@ describe("SessionManager", () => {
     expect(urlThread).toBe("thread-1");
     expect(nameId).toBe("thread-1");
     expect(conv.status).toBe("running");
-    expect(conv.sandbox.name).toBe("conv-thread-1");
+    expect(conv.workspaceName).toBe("conv-thread-1");
   });
 
   it("registers the conversation BEFORE the (slow) workspace provisioning finishes", async () => {
@@ -92,7 +92,7 @@ describe("SessionManager", () => {
 
     releaseCreate(); // provisioning completes
     await startP;
-    expect(sessions.get("thread-race")?.sandbox.namespace).toBe("ns"); // real ref attached
+    expect(sessions.get("thread-race")?.workspace?.namespace).toBe("ns"); // real ref attached
   });
 
   it("suspend() keeps the conversation handle (suspend-don't-delete)", async () => {
@@ -165,7 +165,7 @@ describe("SessionManager", () => {
     const revived = await sessions.revive(conv.id);
 
     expect(provisioner.resume).toHaveBeenCalledOnce();
-    expect(revived.sandbox.name).toBe(conv.sandbox.name); // same body
+    expect(revived.workspaceName).toBe(conv.workspaceName); // same body
     expect(revived.status).toBe("running");
   });
 
@@ -644,7 +644,7 @@ describe("SessionManager", () => {
       const store1 = createFileConversationStore(root);
       const m1 = createSessionManager({ provisioner: fakeProvisioner(), store: store1 });
       const conv = await m1.start("gamma");
-      const workspaceName = m1.get(conv.id)!.sandbox.name; // conv-<shortId>
+      const workspaceName = m1.get(conv.id)!.workspaceName; // conv-<shortId>
 
       // Fresh "process": its provisioner reports that conv's pod is still running.
       const prov2 = fakeProvisioner();
@@ -674,7 +674,7 @@ describe("SessionManager", () => {
       const store1 = createFileConversationStore(root);
       const m1 = createSessionManager({ provisioner: fakeProvisioner(), store: store1 });
       const conv = await m1.start("delta");
-      const workspaceName = m1.get(conv.id)!.sandbox.name;
+      const workspaceName = m1.get(conv.id)!.workspaceName;
 
       // reconcile fails twice with a transient 429, then succeeds.
       let attempts = 0;
@@ -702,7 +702,7 @@ describe("SessionManager", () => {
       const store1 = createFileConversationStore(root);
       const m1 = createSessionManager({ provisioner: fakeProvisioner(), store: store1 });
       const conv = await m1.start("delta");
-      const workspaceName = m1.get(conv.id)!.sandbox.name;
+      const workspaceName = m1.get(conv.id)!.workspaceName;
 
       // Fresh "process": the Sandbox still exists but is suspended.
       const prov2 = fakeProvisioner();
@@ -714,7 +714,7 @@ describe("SessionManager", () => {
 
       // Suspended, with its real ref and namespace retained.
       expect(m2.get(conv.id)?.status).toBe("suspended");
-      expect(m2.get(conv.id)?.sandbox).toMatchObject({ name: workspaceName, namespace: "ns" });
+      expect(m2.get(conv.id)?.workspace).toMatchObject({ name: workspaceName, namespace: "ns" });
 
       // Reviving resumes the existing Sandbox without creating a duplicate.
       await m2.revive(conv.id);
@@ -755,7 +755,7 @@ describe("SessionManager", () => {
       const store1 = createFileConversationStore(root);
       const m1 = createSessionManager({ provisioner: fakeProvisioner(), store: store1 });
       const conv = await m1.start("delta");
-      const workspaceName = m1.get(conv.id)!.sandbox.name;
+      const workspaceName = m1.get(conv.id)!.workspaceName;
 
       // Fresh process: a recording bridge shows whether prompt() reaches it.
       const prompts: string[] = [];
@@ -803,7 +803,7 @@ describe("SessionManager", () => {
       const m1 = createSessionManager({ provisioner: fakeProvisioner(), store: store1 });
       const conv = await m1.start("echo");
       const originalId = conv.id;
-      const workspaceName = m1.get(conv.id)!.sandbox.name;
+      const workspaceName = m1.get(conv.id)!.workspaceName;
       // A distinctive title and createdAt are the observable proxy for continuing the same conversation, since the id is the threadId either way.
       await m1.setTitle(originalId, "The Original Conversation");
       const originalCreatedAt = m1.get(originalId)!.createdAt;

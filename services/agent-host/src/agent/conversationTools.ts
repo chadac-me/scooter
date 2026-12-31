@@ -85,7 +85,7 @@ export async function handleConversationStatus(
     ...(visibility === "private" ? [await sealedLine(deps, root.id)] : []),
     ...(visibility === "private" ? [await credentialsLine(deps, self.id, root.owner)] : []),
     `model: ${self.model ?? "(host default)"}`,
-    `workspace: ${root.status}` + podWaitNote(root.sandbox, now),
+    `workspace: ${root.status}` + podWaitNote(root.workspace, now),
     `age: ${formatDuration(now - self.createdAt)}; last activity ${formatDuration(now - self.lastActivityAt)} ago`,
   ];
   if (deps.resources) {

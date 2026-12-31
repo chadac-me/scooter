@@ -85,7 +85,7 @@ describe("SessionManager.stopWorkspace", () => {
     expect(r).toEqual({ deferred: false, pending: { image: { from: "os:old", to: "os:new" } } });
     expect(provisioner.suspend).toHaveBeenCalledOnce();
     expect(sessions.get(conv.id)?.status).toBe("suspended");
-    expect(cycled).toEqual([conv.sandbox]);
+    expect(cycled).toEqual([conv.workspace]);
   });
 
   it("mid-run, stops only the pod and keeps the turn alive, then suspends when the run ends", async () => {
@@ -98,7 +98,7 @@ describe("SessionManager.stopWorkspace", () => {
     expect(provisioner.suspend).toHaveBeenCalledOnce();
     expect(bridges.get(conv.id)!.stop, "the calling turn's bridge must survive").not.toHaveBeenCalled();
     expect(sessions.get(conv.id)?.status).toBe("running");
-    expect(cycled).toEqual([conv.sandbox]);
+    expect(cycled).toEqual([conv.workspace]);
 
     finishRun(conv.id);
     await settle();
@@ -124,7 +124,7 @@ describe("SessionManager.stopWorkspace", () => {
     const parent = await sessions.start("p", undefined, "alice");
     const child = await sessions.spawnChild(parent.id, "c", { prompt: "x" });
     await sessions.stopWorkspace!(child.id);
-    expect(provisioner.suspend).toHaveBeenCalledWith(parent.sandbox);
+    expect(provisioner.suspend).toHaveBeenCalledWith(parent.workspace);
     expect(sessions.get(parent.id)?.status).toBe("suspended");
   });
 
@@ -145,9 +145,9 @@ describe("SessionManager.restartWorkspace", () => {
     bridges.get(conv.id)!.running = true;
     const r = await sessions.restartWorkspace!(conv.id);
     expect(r).toMatchObject({ fromImage: "os:old", toImage: "os:new", ready: true });
-    expect(provisioner.restart).toHaveBeenCalledWith(conv.sandbox, expect.anything());
+    expect(provisioner.restart).toHaveBeenCalledWith(conv.workspace, expect.anything());
     expect(bridges.get(conv.id)!.stop).not.toHaveBeenCalled();
-    expect(cycled).toEqual([conv.sandbox]);
+    expect(cycled).toEqual([conv.workspace]);
   });
 
   it("refuses (409) while another conversation's run is using the workspace", async () => {

@@ -34,7 +34,7 @@ import {
   type ApprovalContrib,
   type ManagementDeps,
 } from "./api/management.js";
-import { createSessionManager, isPlaceholderTitle, workspaceKey } from "./session/manager.js";
+import { createSessionManager, isPlaceholderTitle, refByName, workspaceKey } from "./session/manager.js";
 import { createRemoteAgentRegistry, createRemotePersonalizedProvider } from "./acp/remoteAgentRegistry.js";
 import { createRemoteAgentUi } from "./acp/remoteAgentOneliner.js";
 import { createPgRemoteAgentStore } from "./acp/remoteAgentStore.js";
@@ -80,6 +80,7 @@ import { parseTakeover, takeoverScript } from "./exec/hostGen.js";
 import { bumpWorkspaceEpoch, createEpochConnector, workspaceEpoch } from "./exec/deferredConnect.js";
 import { failedPodWait, formatPodWait, podWaitStatus } from "./exec/podReadiness.js";
 import { createLocalSandboxApiClient } from "./exec/localExec.js";
+import { gateOnProvisioning } from "./exec/provisionGate.js";
 import { oomKillNote } from "./exec/oomKills.js";
 import { createWorkspacePodWatch, probeWorkspacePods, resolvePodTarget, workspaceContainerOomSince, waitForWorkspacePod } from "./exec/k8sExec.js";
 import { createWorkspaceAvailability } from "./agent/workspaceAvailability.js";
@@ -671,7 +672,7 @@ export async function main(
         probe: () => probeWorkspacePods(config.namespace),
       });
   availability?.start();
-  const workspaceIsReady = (ref: SandboxRef) => (availability ? availability.state(ref) === "ready" : true);
+  const workspaceIsReady = (ref: SandboxRef | undefined) => (availability ? availability.state(ref) === "ready" : true);
   // The provisioner: noop for a fake workspace (which has no CR to size), else the k8s
   // provisioner, kept typed because it also exposes the size ops.
   const k8sProvisioner: K8sProvisioner | null = config.fakeWorkspace
@@ -1101,7 +1102,7 @@ export async function main(
   ownerOf = (threadId) => sessions.get(threadId as SessionId)?.owner;
   /** The broker's key for a conversation; subagents share their root's. */
   const keyOf = (id: string): string => {
-    const name = sessions.get(id as SessionId)?.sandbox.name;
+    const name = sessions.get(id as SessionId)?.workspaceName;
     return name ? workspaceKey(name) : id;
   };
 
@@ -1416,7 +1417,7 @@ export async function main(
   hostLog.info("skill providers", { providers: skillProviders.map((p) => p.id) });
   const skillProviderRegistry = createSkillProviderRegistry({
     providers: skillProviders,
-    workspaceFor: (id) => sessions.get(id)?.sandbox,
+    workspaceFor: (id) => sessions.get(id)?.workspace,
     connect: (ref) => connectWorkspace(ref, { readyDeadlineMs: podWaitMs }),
     ready: workspaceIsReady,
     ...(brokerUrl && convTokenSecret ? { fetchBroker: fetchBrokerAs } : {}),
@@ -1452,7 +1453,7 @@ export async function main(
 
   // A conversation's pod-exec client, resuming a suspended workspace on first use.
   const workspaceClientFor = (id: string) => {
-    const sb = sessions.get(id as SessionId)!.sandbox;
+    const sb = refByName(sessions.get(id as SessionId)!);
     return deferredSandboxApi(sb, podWaitMs, healingResume(id as SessionId, sb), () => sessions.workspaceGeneration(id as SessionId));
   };
   const jobsEnabled = process.env.AGENT_BACKGROUND_JOBS !== "0" && !config.fakeWorkspace && !!jobRegistry;
@@ -1460,7 +1461,7 @@ export async function main(
     ? createJobManager({
         client: workspaceClientFor,
         registry: jobRegistry!,
-        containerOom: async (id, since) => workspaceContainerOomSince(sessions.get(id)!.sandbox, since),
+        containerOom: async (id, since) => workspaceContainerOomSince(refByName(sessions.get(id)!), since),
         cleanupTtlMs: Number(process.env.BACKGROUND_JOB_TTL_MS ?? 10 * 60 * 1000),
       })
     : undefined;
@@ -1590,7 +1591,7 @@ export async function main(
         notifyUser: (id: string, text: string) => sessions.addNote?.(id as SessionId, "sandbox", text),
         waitForWorkspace: async (id: string, timeoutMs: number) => {
           const conv = sessions.get(id as SessionId);
-          const sb = conv?.sandbox;
+          const sb = conv && refByName(conv);
           if (!sb) return "this conversation has no workspace";
           // Only revive() resumes it; don't poll for a pod.
           if (conv.status === "suspended") return "this conversation is suspended, so its workspace is stopped; it restarts with the next message";
@@ -2047,10 +2048,10 @@ export async function main(
   const workspaceMcpServers = config.fakeWorkspace
     ? undefined
     : createMcpServerRegistry({
-        workspaceFor: (id) => sessions.get(id)?.sandbox,
+        workspaceFor: (id) => sessions.get(id)?.workspace,
         connect: (ref) => connectWorkspace(ref, { readyDeadlineMs: podWaitMs }),
       });
-  const workspaceRef = (id: string) => sessions.get(id as SessionId)?.sandbox;
+  const workspaceRef = (id: string) => sessions.get(id as SessionId)?.workspace;
   // Refreshes caches in the background so the next turn has them.
   availability?.onReady((workspace) => {
     for (const c of sessions.list()) {
@@ -2353,7 +2354,7 @@ export async function main(
   const webServices = config.fakeWorkspace
     ? undefined
     : createWebServiceRegistry({
-        workspaceFor: (id) => sessions.get(id)?.sandbox,
+        workspaceFor: (id) => sessions.get(id)?.workspace,
         connect: (ref) => connectWorkspace(ref, { readyDeadlineMs: podWaitMs }),
       });
 
@@ -2780,14 +2781,15 @@ export async function main(
   ) {
     // Tool calls run as local subprocesses in fake mode and exec into the workspace pod via
     // the K8s exec API otherwise.
-    const exec = createWorkspaceExecBackend(
-      config.fakeWorkspace
-        ? createLocalSandboxApiClient()
-        : deferredSandboxApi(workspace, podWaitMs, healingResume(conversationId as SessionId, workspace), () =>
-            sessions.workspaceGeneration(conversationId as SessionId),
-          ),
-      { commandTimeoutMs: config.commandTimeoutMs },
-    );
+    const client = config.fakeWorkspace
+      ? createLocalSandboxApiClient()
+      : deferredSandboxApi(workspace, podWaitMs, healingResume(conversationId as SessionId, workspace), () =>
+          sessions.workspaceGeneration(conversationId as SessionId),
+        );
+    // The turn starts at once; only workspace calls wait on provisioning.
+    const exec = createWorkspaceExecBackend(workspaceReady ? gateOnProvisioning(client, workspaceReady) : client, {
+      commandTimeoutMs: config.commandTimeoutMs,
+    });
     const hookRunner = hookRunnerFor(conversationId, exec, workspace, owner);
     // Any of the owner's hooks could be PreToolUse.
     const hasPreToolHooks = (config.hooks ?? []).some((h) => h.event === "PreToolUse") || (!!userHookStore && !!owner);
@@ -3106,8 +3108,8 @@ export async function main(
 
     const bridge = createSessionBridge({
       conversationId,
-      workspaceReady,
-      ...(config.fakeWorkspace ? {} : { workspaceUp: () => workspaceIsReady(workspace) }),
+      // The live attachment, so a detached workspace reads as `none`.
+      ...(config.fakeWorkspace ? {} : { workspaceUp: () => workspaceIsReady(sessions.get(conversationId as SessionId)?.workspace) }),
       runGate,
       workspaceGate,
       workspaceNotReady: () => failedPodWait(workspace),

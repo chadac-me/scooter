@@ -125,7 +125,7 @@ describe("one-shot cleanup", () => {
     const { sessions, provisioner } = setup();
     const conv = await sessions.start("t1", undefined, "alice", { oneshot: true });
     await sessions.end(conv.id, { volumes: true });
-    expect(provisioner.destroy).toHaveBeenCalledWith(conv.sandbox, { volumes: true });
+    expect(provisioner.destroy).toHaveBeenCalledWith(conv.workspace, { volumes: true });
     expect(sessions.get(conv.id)).toBeUndefined();
   });
 });

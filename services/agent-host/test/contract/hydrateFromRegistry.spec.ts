@@ -232,13 +232,13 @@ describe("refreshWorkspace() un-freezes a hydrated snapshot", () => {
     expect(await sessions.ensureReadable("delta" as SessionId)).toBe(true);
     const before = sessions.get("delta" as SessionId)!;
     expect(before.status).toBe("suspended");
-    expect(before.sandbox.namespace).toBe("");
+    expect(before.workspace).toBeUndefined();
 
-    live.push(before.sandbox.name);
+    live.push(before.workspaceName);
     await sessions.refreshWorkspace!("delta" as SessionId);
     const after = sessions.get("delta" as SessionId)!;
     expect(after.status).toBe("running");
-    expect(after.sandbox).toEqual({ name: before.sandbox.name, namespace: "ns" });
+    expect(after.workspace).toEqual({ name: before.workspaceName, namespace: "ns" });
   });
 
   it("is throttled, and leaves the placeholder alone while the Sandbox is still absent", async () => {
@@ -254,7 +254,7 @@ describe("refreshWorkspace() un-freezes a hydrated snapshot", () => {
     await sessions.refreshWorkspace!("eps" as SessionId);
     await sessions.refreshWorkspace!("eps" as SessionId);
     expect((prov.reconcile as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls + 1);
-    expect(sessions.get("eps" as SessionId)!.sandbox.namespace).toBe("");
+    expect(sessions.get("eps" as SessionId)!.workspace).toBeUndefined();
   });
 });
 
@@ -320,8 +320,8 @@ describe("boot after an OOM storm (2026-10-19)", () => {
     } as never);
 
     await sessions.hydrate();
-    expect(sessions.get("kid")?.sandbox.name).toBe(sb("root"));
-    expect(sessions.get("kid")?.sandbox).toEqual(sessions.get("root")?.sandbox);
+    expect(sessions.get("kid")?.workspaceName).toBe(sb("root"));
+    expect(sessions.get("kid")?.workspace).toEqual(sessions.get("root")?.workspace);
   });
 
   /** A store whose `id` log ends mid-run. */
@@ -409,7 +409,7 @@ describe("on-demand hydration reads only its own rows", () => {
     );
     expect(await sessions.ensureReadable("leaf" as SessionId)).toBe(true);
     const leaf = sessions.get("leaf" as SessionId)!;
-    expect(leaf.sandbox).toEqual({ name: "conv-root", namespace: "ns" });
+    expect(leaf.workspace).toEqual({ name: "conv-root", namespace: "ns" });
     expect(leaf.status).toBe("running");
     expect(store.listConversations).not.toHaveBeenCalled();
     expect(prov.reconcile).not.toHaveBeenCalled();
@@ -420,8 +420,9 @@ describe("on-demand hydration reads only its own rows", () => {
     const { prov, sessions } = singleRowWorld([meta("alpha"), meta("beta")], { "conv-alpha": false });
     await sessions.ensureReadable("alpha" as SessionId);
     await sessions.ensureReadable("beta" as SessionId);
-    expect(sessions.get("alpha" as SessionId)!.sandbox).toEqual({ name: "conv-alpha", namespace: "ns" });
-    expect(sessions.get("beta" as SessionId)!.sandbox).toEqual({ name: `conv-${shortId("beta")}`, namespace: "" });
+    expect(sessions.get("alpha" as SessionId)!.workspace).toEqual({ name: "conv-alpha", namespace: "ns" });
+    expect(sessions.get("beta" as SessionId)!.workspace).toBeUndefined();
+    expect(sessions.get("beta" as SessionId)!.workspaceName).toBe(`conv-${shortId("beta")}`);
     expect(prov.reconcile).not.toHaveBeenCalled();
   });
 

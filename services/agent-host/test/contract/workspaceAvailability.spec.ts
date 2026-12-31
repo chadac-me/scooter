@@ -44,6 +44,14 @@ describe("workspace availability", () => {
     av.stop();
   });
 
+  it("reports none for a conversation with no workspace attached", () => {
+    const { av, on } = setup();
+    on().synced([pod()]);
+    expect(av.state(undefined)).toBe("none");
+    expect(av.podTarget(undefined)).toBeUndefined();
+    av.stop();
+  });
+
   it("follows the pod from absent to starting to ready, and says so once", () => {
     const { av, on, readied } = setup();
     on().synced([]);

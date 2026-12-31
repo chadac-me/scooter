@@ -14,7 +14,8 @@ import type { AguiServer } from "../../src/agui/server.js";
 const conv: Conversation = {
   id: "c1",
   threadId: "c1",
-  sandbox: { name: "conv-c1", namespace: "ns" },
+  workspaceName: "conv-c1",
+  workspace: { name: "conv-c1", namespace: "ns" },
   status: "running",
   title: "Hello",
   createdAt: 1000,
