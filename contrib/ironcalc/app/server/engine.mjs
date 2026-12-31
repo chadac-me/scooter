@@ -95,6 +95,17 @@ export const sheets = (model) => model.getWorksheetsProperties().map((p, i) => {
  *   { op: 'width', range, value } (columns, px) / { op: 'freeze', sheet, rows, columns }
  */
 export const applyOps = (model, ops) => {
+  // Else every setUserInput recalculates the whole workbook.
+  model.pauseEvaluation();
+  try {
+    applyEach(model, ops);
+  } finally {
+    model.resumeEvaluation();
+  }
+  model.evaluate();
+};
+
+const applyEach = (model, ops) => {
   for (const op of ops) {
     switch (op.op) {
       case 'set': {
@@ -130,5 +141,8 @@ export const applyOps = (model, ops) => {
       default: throw new Error(`unknown op ${JSON.stringify(op.op)}`);
     }
   }
-  model.evaluate();
 };
+
+/** How many cells an op list writes. */
+export const cellCount = (ops) =>
+  ops.reduce((n, op) => n + (op.op === 'set' && Array.isArray(op.values) ? op.values.flat().length : 0), 0);

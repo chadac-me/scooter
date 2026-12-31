@@ -1,6 +1,6 @@
 // `ironcalc`: the agent's way into the workbooks. Talks to the sheets service when it
 // runs, so open tabs update; otherwise edits the .xlsx in place with the same engine.
-import { applyOps, read, sheets } from './engine.mjs';
+import { applyOps, cellCount, read, sheets } from './engine.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as store from './store.mjs';
@@ -17,6 +17,7 @@ const USAGE = `ironcalc: read and edit the workbooks in ${store.dir} (the sheets
   ironcalc set BOOK RANGE VALUE...            one row of values from RANGE's top-left; "=..." is a formula
   ironcalc set BOOK RANGE --json '[[...]]'    rows of values
   ironcalc set BOOK RANGE --tsv < file        rows of values from tab-separated stdin
+  ironcalc set ... --replace                  with any set form: clear RANGE first, in the same edit
   ironcalc clear BOOK RANGE                   clear contents
   ironcalc style BOOK RANGE PATH VALUE        e.g. font.b true | num_fmt '$#,##0.00' | fill.color '#FFF2CC'
   ironcalc width BOOK RANGE PX                column widths
@@ -27,9 +28,13 @@ const USAGE = `ironcalc: read and edit the workbooks in ${store.dir} (the sheets
   ironcalc import FILE.xlsx [BOOK] [--force]  copy an .xlsx in as BOOK (default: the file's name)
 
 RANGE is A1 or A1:C9, optionally Sheet!A1:C9; without a sheet, the selected one.
+set parses numbers, dates and percentages; start a value with ' to keep it as text.
 `;
 
 const die = (msg) => { process.stderr.write(`ironcalc: ${msg}\n`); process.exit(1); };
+
+// A reader that stops early, like head, is not an error.
+process.stdout.on('error', (e) => { if (e.code === 'EPIPE') process.exit(0); throw e; });
 
 const stdin = async () => {
   const chunks = [];
@@ -42,8 +47,9 @@ const call = async (path, init) => {
   let res;
   try {
     res = await fetch(`${base}${path}`, init);
-  } catch {
-    return null;
+  } catch (e) {
+    if (e.cause?.code === 'ECONNREFUSED') return null;
+    die(`the sheets service did not answer (${e.cause?.message || e.message}); an edit may still land, so read before retrying`);
   }
   const out = await res.json();
   if (!res.ok) die(out.error || res.statusText);
@@ -60,12 +66,21 @@ const withBook = async (name, path, offline) => {
   return offline(store.load(name));
 };
 
+const SLOW_MS = 5000;
+
+const seconds = (start) => `${((Date.now() - start) / 1000).toFixed(1)}s`;
+
 const edit = async (name, ops) => {
   store.checkName(name);
+  const start = Date.now(), cells = cellCount(ops);
+  const slow = setInterval(() => process.stderr.write(
+    `ironcalc: still applying ${cells ? `${cells} cells` : `${ops.length} ops`} to ${name} (${seconds(start)}); ` +
+    'it completes even if this command is killed, so read before retrying\n'), SLOW_MS);
   const online = await call(`/books/${enc(name)}/ops`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ops),
-  });
-  if (online) return console.log(online.tabs ? `ok (${online.tabs} open tab${online.tabs > 1 ? 's' : ''} updated)` : 'ok');
+  }).finally(() => clearInterval(slow));
+  const took = Date.now() - start > 1000 ? ` in ${seconds(start)}` : '';
+  if (online) return console.log(online.tabs ? `ok${took} (${online.tabs} open tab${online.tabs > 1 ? 's' : ''} updated)` : `ok${took}`);
   if (!store.exists(name)) die(`no workbook named ${JSON.stringify(name)} in ${store.dir}`);
   const model = store.load(name);
   applyOps(model, ops);
@@ -120,7 +135,7 @@ try {
       break;
     }
     case 'set': {
-      const asJson = flag('--json'), asTsv = flag('--tsv');
+      const asJson = flag('--json'), asTsv = flag('--tsv'), replace = flag('--replace');
       need(asTsv ? 2 : 3);
       const [name, range, ...rest] = args;
       let values;
@@ -128,7 +143,7 @@ try {
       else if (asTsv) values = (await stdin()).replace(/\n$/, '').split('\n').map((l) => l.split('\t'));
       else values = [rest];
       if (!Array.isArray(values) || !values.every(Array.isArray)) die('values must be rows: [[...], ...]');
-      await edit(name, [{ op: 'set', range, values }]);
+      await edit(name, [...(replace ? [{ op: 'clear', range }] : []), { op: 'set', range, values }]);
       break;
     }
     case 'clear': need(2); await edit(args[0], [{ op: 'clear', range: args[1] }]); break;

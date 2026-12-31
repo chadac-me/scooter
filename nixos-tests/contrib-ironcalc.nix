@@ -42,6 +42,10 @@ pkgs.testers.runNixOSTest {
     assert read("C1") == "$12.00", read("C1")
     assert machine.succeed("ironcalc read Book C1 --inputs | tail -1").strip() == "=A1+B1"
     assert "bad workbook name" in machine.fail("ironcalc new ../escape 2>&1")
+    machine.succeed("ironcalc set Book D1 --json '[[1],[2]]' && ironcalc set Book D1:D2 --replace 9")
+    assert (read("D1"), read("D2")) == ("9", ""), (read("D1"), read("D2"))
+    machine.succeed("ironcalc clear Book D1")
+    machine.succeed("bash -o pipefail -c 'ironcalc help | true'")
 
     # import checks the file reads before it lands; link checks the book and the range.
     machine.succeed("cp /workspace/sheets/Book.xlsx /tmp/Copy.xlsx && echo junk > /tmp/bad.xlsx")
