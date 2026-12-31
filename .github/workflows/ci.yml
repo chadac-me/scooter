@@ -1599,7 +1599,7 @@ jobs:
     if: needs.tier.outputs.full == 'true'
     runs-on: ubuntu-latest
     env:
-      E2E_SHARDS: "4"
+      E2E_SHARDS: "5"
       CONTRIBS: ${{ needs.tier.outputs.contribs }}
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
