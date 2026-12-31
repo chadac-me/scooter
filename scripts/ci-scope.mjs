@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// ci-scope.mjs — narrows the full tier's contrib tests to the contribs a change touches.
+// ci-scope.mjs — narrows a change's contrib tests to the contribs it touches.
 //
 // A change whose every file belongs to some contrib (its contrib/<name>/ tree, an e2e
-// spec it owns, or its nixos-tests/contrib-<name>.nix) is scoped: the e2e and nixosTest
-// jobs run only the tests of those contribs, of the contribs they use, and of the
-// contribs that use them. Any other file in the change runs everything.
+// spec it owns, or its nixos-tests/contrib-<name>.nix) or registers one is scoped: the
+// e2e and nixosTest jobs run only the tests of those contribs, of the contribs they
+// use, and of the contribs that use them. Any other file in the change runs everything.
 //
 // A contrib uses those in its contrib.nix's `dependsOn = [ … ];`, which the contrib
 // eval and build enforce; check-contrib-deps.sh keeps this parse equal to the eval.
@@ -99,10 +99,12 @@ export function scope(files, names, graph, owners) {
   if (!files.length) return null;
   const touched = new Set();
   for (const f of files) {
+    if (REGISTRATION.some((re) => re.test(f))) continue;
     const o = ownersOf(f, names, owners);
     if (!o) return null;
     for (const n of o) touched.add(n);
   }
+  if (!touched.size) return null;
   const usedBy = new Map(names.map((n) => [n, new Set()]));
   for (const [n, uses] of graph) for (const u of uses) usedBy.get(u)?.add(n);
   return [...new Set([...reach(touched, graph), ...reach(touched, usedBy)])].sort();

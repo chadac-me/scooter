@@ -62,6 +62,15 @@ describe("scope", () => {
     expect(scope([], names, graph, owners)).toBeNull();
   });
 
+  it("scopes a contrib change that also registers it", () => {
+    const files = ["contrib/aws/contrib.nix", "contrib/all-modules.nix", ".github/deployment/config.nix"];
+    expect(scope(files, names, graph, owners)).toEqual(["aws"]);
+  });
+
+  it("runs everything when only registration files change", () => {
+    expect(scope(["contrib/all-modules.nix", "docs/index.md"], names, graph, owners)).toBeNull();
+  });
+
   it("adds the contribs that use a changed one", () => {
     expect(scope(["contrib/jira/contrib.nix"], names, graph, owners)).toEqual(["atlassian", "gitlab", "jira"]);
   });
