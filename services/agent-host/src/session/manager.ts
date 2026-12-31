@@ -1423,6 +1423,14 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     log.info("workspace detached", { conversation_id: e.id, workspace: `${was.namespace}/${was.name}`, why });
   };
 
+  /** Another live conversation that has e's workspace attached, if any. */
+  const sharedWith = (e: Entry): Entry | undefined => {
+    for (const o of entries.values()) {
+      if (o !== e && o.status !== "ended" && !endedIds.has(o.id) && o.workspaceName === e.workspaceName && o.workspace) return o;
+    }
+    return undefined;
+  };
+
   /** Make `ref` e's workspace, logging an attach or a replace. */
   const attach = (e: Entry, ref: SandboxRef) => {
     const was = e.workspace;
@@ -2423,7 +2431,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
           });
         });
         await e.bridge?.stop();
-        if (destroyPod) await provisioner.destroy(refByName(e), opts?.volumes ? { volumes: true } : undefined);
+        // A Sandbox is reclaimed only once no conversation has it attached.
+        const holder = destroyPod ? sharedWith(e) : undefined;
+        if (holder) log.warn("not reclaiming a workspace still attached elsewhere", { conversation_id: targetId, attached_to: holder.id });
+        else if (destroyPod) await provisioner.destroy(refByName(e), opts?.volumes ? { volumes: true } : undefined);
         detach(e, "conversation ended");
         e.bridge = undefined;
         e.status = "ended";

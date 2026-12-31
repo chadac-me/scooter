@@ -82,4 +82,22 @@ describe("a lost workspace detaches from its conversation", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+  it("shares one workspace across a tree and reclaims it once, after the last holder ends", async () => {
+    const root = mkdtempSync(join(tmpdir(), "detach-shared-"));
+    try {
+      const { provisioner, sessions } = harness(root);
+      const parent = await sessions.start("thread-shared");
+      const child = await sessions.spawnChild(parent.id, "thread-shared-child" as never, { prompt: "look" });
+      expect(sessions.get(child.id)?.workspace).toEqual(sessions.get(parent.id)?.workspace);
+
+      await sessions.end(child.id);
+      expect(provisioner.destroy, "a subagent never reclaims its root's workspace").not.toHaveBeenCalled();
+      expect(sessions.get(parent.id)?.workspace).toBeDefined();
+
+      await sessions.end(parent.id);
+      expect(provisioner.destroy).toHaveBeenCalledTimes(1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
