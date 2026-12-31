@@ -13,12 +13,13 @@ import net from "node:net";
 import http from "node:http";
 import https from "node:https";
 
-import { KubeConfig, Exec, CoreV1Api, type V1Pod, type V1Status } from "@kubernetes/client-node";
+import { KubeConfig, Exec, CoreV1Api, Watch, type V1Pod, type V1Status } from "@kubernetes/client-node";
 import { WebSocketHandler } from "@kubernetes/client-node/dist/web-socket-handler.js";
 import WebSocket from "ws";
 
 import type { ExecRequest, ExecResult, SandboxRef } from "../types.js";
 import type { SandboxApiClient } from "./workspaceExec.js";
+import type { PodView, PodWatch } from "../agent/workspaceAvailability.js";
 import { withRequestTimeout } from "../session/kubeTimeout.js";
 import { describeContainerDown, describeWorkspaceDisruption, describeWorkspaceDown, workspaceOomKilledSince } from "./podDisruption.js";
 import { CGROUP_ROOT, OOM_NOTE_HEAD, OOM_NOTE_SH, oomKillsFn, oomLimitFn } from "./oomKills.js";
@@ -551,6 +552,59 @@ export async function resolvePodTarget(
     throw new Error(`ready pod for workspace ${ref.namespace}/${ref.name} has no name/podIP`);
   }
   return { name, podIP };
+}
+
+function podView(p: Pod): PodView[] {
+  const workspace = p.metadata?.labels?.[SANDBOX_LABEL];
+  const name = p.metadata?.name;
+  if (!workspace || !name) return [];
+  return [{ workspace, name, ready: isReadyPod(p), ...(p.status?.podIP ? { podIP: p.status.podIP } : {}) }];
+}
+
+/** Lists then watches workspace pods; relists when a watch ends. */
+export function createWorkspacePodWatch(namespace: string, kc: KubeConfig = defaultKubeConfig()): PodWatch {
+  let gen = 0;
+  let request: AbortController | undefined;
+  return {
+    start(on) {
+      const mine = ++gen;
+      const run = async () => {
+        try {
+          const list = await kc.makeApiClient(CoreV1Api).listNamespacedPod({ namespace, labelSelector: SANDBOX_LABEL });
+          if (mine !== gen) return;
+          on.synced(list.items.flatMap(podView));
+          request = await new Watch(kc).watch(
+            `/api/v1/namespaces/${namespace}/pods`,
+            { labelSelector: SANDBOX_LABEL, resourceVersion: list.metadata?.resourceVersion, allowWatchBookmarks: true },
+            (type, obj: Pod) => {
+              if (mine !== gen) return;
+              const [v] = podView(obj);
+              if (!v) return;
+              if (type === "DELETED") on.deleted(v);
+              else if (type === "ADDED" || type === "MODIFIED") on.changed(v);
+            },
+            (err) => {
+              if (mine !== gen) return;
+              if (err) on.error(err);
+              else void run();
+            },
+          );
+        } catch (err) {
+          if (mine === gen) on.error(err);
+        }
+      };
+      void run();
+    },
+    stop() {
+      gen++;
+      request?.abort();
+    },
+  };
+}
+
+/** One cheap pod list, to check the API answers. */
+export async function probeWorkspacePods(namespace: string, kc: KubeConfig = defaultKubeConfig()): Promise<void> {
+  await kc.makeApiClient(CoreV1Api).listNamespacedPod({ namespace, labelSelector: SANDBOX_LABEL, limit: 1 });
 }
 
 export function createK8sSandboxApiClient(
