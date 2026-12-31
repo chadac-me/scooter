@@ -493,9 +493,8 @@ check-npm-hashes:
     check services/byoc-controller/package-lock.json services/byoc-controller/default.nix
     check lib/ts/scooter-schema/package-lock.json lib/ts/scooter-schema/default.nix
     check lib/ts/scooter-svcauth/package-lock.json lib/ts/scooter-svcauth/default.nix
-    check contrib/files/viewer-ui/package-lock.json contrib/files/viewer-ui/default.nix
-    check contrib/code-server/ahp/package-lock.json contrib/code-server/ahp/default.nix
-    check contrib/jupyter/ext/package-lock.json contrib/jupyter/ext/default.nix
+    # Each contrib npm package: its lockfile, and the default.nix beside it that builds it.
+    for lock in contrib/*/*/package-lock.json; do check "$lock" "${lock%package-lock.json}default.nix"; done
     [ "$fail" -eq 0 ] && echo "✅ npmDepsHash values match their lockfiles"
     exit "$fail"
 
