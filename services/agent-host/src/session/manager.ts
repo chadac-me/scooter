@@ -1444,7 +1444,6 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     });
   };
 
-
   // Fails open when unobserved; re-reads the row before refusing.
   const hostedElsewhere = async (id: SessionId): Promise<boolean> => {
     if (ownershipGuard.observedGeneration?.(id) === undefined) return false;
