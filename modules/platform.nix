@@ -1536,6 +1536,13 @@ in
           cloud load balancer's request size limit. With an empty `className`
           (the cluster's default IngressClass) the platform can't tell which
           controller that is, so it adds nothing.
+
+          Proxies also limit how long a request body may take to arrive, and a
+          large upload on a slow link can exceed that. Traefik v3 cuts the
+          request after its entrypoint's
+          `transport.respondingTimeouts.readTimeout`, 60s by default. The user
+          then sees the upload fail with a 502. Raise that timeout on the
+          entrypoint serving the UI to cover your largest expected upload.
         '';
       };
       maxFilesPerMessage = mkOption {

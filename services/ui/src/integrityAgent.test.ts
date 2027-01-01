@@ -208,6 +208,18 @@ describe("IntegrityAgent", () => {
     agent.dispose();
   });
 
+  it("send() with a file explains a 502 as an upload a proxy cut off", async () => {
+    const body = { cancel: async () => {} } as unknown as ReadableStream<Uint8Array>;
+    const gateway = vi.fn(async () => ({ ok: false, status: 502, body }) as unknown as Response) as unknown as typeof fetch;
+    const agent = createIntegrityAgent({ baseUrl: "http://host", conversationId: "c1", fetchImpl: gateway });
+    const err = await agent.send("profile", { files: [{ name: "p.json", data: "AAAA", mimeType: "application/json" }] }).catch((e: unknown) => e);
+    expect((err as SendError).hadAttachments).toBe(true);
+    expect(describeSendError(err)).toMatch(/didn't finish uploading.*HTTP 502.*smaller or compressed/);
+    expect(describeSendError(new SendError(null, undefined, true))).toMatch(/didn't finish uploading before the connection was cut, so/);
+    expect(describeSendError(new SendError(500, undefined, true)), "a plain server error is not an upload cut").toMatch(/HTTP 500\)\. Try again/);
+    agent.dispose();
+  });
+
   it("describeSendError names the status for other refusals", () => {
     expect(describeSendError(new SendError(502))).toBe("Your message wasn't sent (HTTP 502). Try again.");
     expect(describeSendError(new Error("no conversation selected"))).toBe("Your message wasn't sent: no conversation selected");

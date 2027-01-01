@@ -18,7 +18,12 @@ import { ATTR, record } from "./telemetry.js";
 
 /** A POST /agui the server refused (`status` set) or that never reached it (`status` null), so the message was not delivered. */
 export class SendError extends Error {
-  constructor(readonly status: number | null, cause?: unknown) {
+  constructor(
+    readonly status: number | null,
+    cause?: unknown,
+    /** True when the message carried images or files. */
+    readonly hadAttachments = false,
+  ) {
     super(status == null ? "send failed: network error" : `send failed: HTTP ${status}`, { cause });
     this.name = "SendError";
   }
@@ -32,6 +37,11 @@ export function describeSendError(e: unknown): string {
   const status = e.status;
   if (status === 413) {
     return "Your message was too large to send, so it and its attachments weren't delivered. Try a smaller image or fewer attachments.";
+  }
+  // Proxies cut slow uploads with a 502, 504 or reset.
+  if (e.hadAttachments && (status == null || status === 502 || status === 504)) {
+    const code = status == null ? "" : ` (HTTP ${status})`;
+    return `Your attachments didn't finish uploading before the connection was cut${code}, so the message wasn't delivered. Try a smaller or compressed file.`;
   }
   if (status != null) return `Your message wasn't sent (HTTP ${status}). Try again.`;
   return "Your message wasn't sent because the server couldn't be reached. Check your connection and try again.";
@@ -1059,13 +1069,16 @@ export class IntegrityAgent extends AbstractAgent {
             ...(opts?.files ?? []).map((f) => ({ type: "file", name: f.name, data: f.data, mimeType: f.mimeType })),
           ]
         : text;
-    await this.postAgui({
-      threadId: this.#requireId("send"),
-      runId: `send-${this.#requireId("send")}-${text.length}`,
-      messages: [{ id: `u-${text.length}`, role: "user", content }],
-      // A priority tells the agent-host to interrupt the running turn at its next tool boundary instead of queueing behind it.
-      ...(opts?.priority ? { priority: opts.priority } : {}),
-    });
+    await this.postAgui(
+      {
+        threadId: this.#requireId("send"),
+        runId: `send-${this.#requireId("send")}-${text.length}`,
+        messages: [{ id: `u-${text.length}`, role: "user", content }],
+        // A priority tells the agent-host to interrupt the running turn at its next tool boundary instead of queueing behind it.
+        ...(opts?.priority ? { priority: opts.priority } : {}),
+      },
+      hasImages || hasFiles,
+    );
   }
 
   /** Answer pending interrupts with POST /agui { resume }, whose continued run streams back through the integrity source. */
@@ -1094,7 +1107,7 @@ export class IntegrityAgent extends AbstractAgent {
   }
 
   /** Fire-and-forget POST /agui that cancels the response body instead of reading it; throws SendError when the POST is refused or never lands, since no run will follow to report it. */
-  private async postAgui(body: Record<string, unknown>): Promise<void> {
+  private async postAgui(body: Record<string, unknown>, hadAttachments = false): Promise<void> {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "text/event-stream",
@@ -1108,13 +1121,13 @@ export class IntegrityAgent extends AbstractAgent {
       body: JSON.stringify(body),
     }).catch((e: unknown) => {
       record("send.network_error", {});
-      throw new SendError(null, e);
+      throw new SendError(null, e, hadAttachments);
     });
     // POST /agui streams the whole run as SSE, and an unread body would fill the HTTP/2 flow-control window and stall every other stream on the connection.
     res.body?.cancel().catch(() => {});
     if (!res.ok) {
       record("send.refused", { status: res.status });
-      throw new SendError(res.status);
+      throw new SendError(res.status, undefined, hadAttachments);
     }
     if (sentModel) this.cfg.onModelSent?.(sentModel);
   }
