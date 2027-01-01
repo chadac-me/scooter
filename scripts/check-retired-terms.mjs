@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from "node:fs";
 /** Uses that aren't ours to rename, stripped before counting. */
 export const ALLOWED = [
   /agent-sandbox/g, // upstream project and image names
+  /agents\.x-k8s\.io\/sandbox-name(-hash)?/g, // upstream pod labels
   /\bsandbox(es|claims?|templates?|warmpools?)\b(?=["'`/\s,.;:)\]]|$)/g, // CRD resource names
   /\b(sandbox_ref|sandbox_size|last_sandbox|conversations_by_sandbox_ref)\b/g, // DB names kept on purpose
   /\b(nix|build) sandbox\b|nix-(build-)?sandbox\w*|(extra-)?sandbox-(paths|fallback)/g,

@@ -30,6 +30,8 @@ import { gateCheck, gatedTag, GATE_SH, GATE_TAIL } from "./hostGen.js";
 const log = logger("k8sExec");
 
 const SANDBOX_LABEL = "agents.x-k8s.io/sandbox-name";
+/** The controller sets this on every workspace pod. */
+const SANDBOX_POD_LABEL = "agents.x-k8s.io/sandbox-name-hash";
 
 const DEFAULT_CONTAINER = "sandbox";
 
@@ -554,9 +556,10 @@ export async function resolvePodTarget(
   return { name, podIP };
 }
 
-function podView(p: Pod): PodView[] {
-  const workspace = p.metadata?.labels?.[SANDBOX_LABEL];
+export function podView(p: Pod): PodView[] {
   const name = p.metadata?.name;
+  // The controller strips SANDBOX_LABEL, so ask the owning Sandbox.
+  const workspace = p.metadata?.ownerReferences?.find((o) => o.kind === "Sandbox")?.name ?? name;
   if (!workspace || !name) return [];
   return [{ workspace, name, ready: isReadyPod(p), ...(p.status?.podIP ? { podIP: p.status.podIP } : {}) }];
 }
@@ -570,12 +573,12 @@ export function createWorkspacePodWatch(namespace: string, kc: KubeConfig = defa
       const mine = ++gen;
       const run = async () => {
         try {
-          const list = await kc.makeApiClient(CoreV1Api).listNamespacedPod({ namespace, labelSelector: SANDBOX_LABEL });
+          const list = await kc.makeApiClient(CoreV1Api).listNamespacedPod({ namespace, labelSelector: SANDBOX_POD_LABEL });
           if (mine !== gen) return;
           on.synced(list.items.flatMap(podView));
           request = await new Watch(kc).watch(
             `/api/v1/namespaces/${namespace}/pods`,
-            { labelSelector: SANDBOX_LABEL, resourceVersion: list.metadata?.resourceVersion, allowWatchBookmarks: true },
+            { labelSelector: SANDBOX_POD_LABEL, resourceVersion: list.metadata?.resourceVersion, allowWatchBookmarks: true },
             (type, obj: Pod) => {
               if (mine !== gen) return;
               const [v] = podView(obj);
@@ -604,7 +607,7 @@ export function createWorkspacePodWatch(namespace: string, kc: KubeConfig = defa
 
 /** One cheap pod list, to check the API answers. */
 export async function probeWorkspacePods(namespace: string, kc: KubeConfig = defaultKubeConfig()): Promise<void> {
-  await kc.makeApiClient(CoreV1Api).listNamespacedPod({ namespace, labelSelector: SANDBOX_LABEL, limit: 1 });
+  await kc.makeApiClient(CoreV1Api).listNamespacedPod({ namespace, labelSelector: SANDBOX_POD_LABEL, limit: 1 });
 }
 
 export function createK8sSandboxApiClient(
