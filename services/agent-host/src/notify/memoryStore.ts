@@ -84,6 +84,7 @@ export function createMemoryNotificationStore(): NotificationStore {
               data: ev.data ?? {},
               ...(ev.authoredBy ? { authoredBy: ev.authoredBy } : {}),
               delivery: sub.deadlineAt !== undefined ? "wake" : (sub.delivery as Delivery),
+              ...(sub.interrupt ? { interrupt: true } : {}),
               createdAt: now,
             },
             ev.dedupeKey,

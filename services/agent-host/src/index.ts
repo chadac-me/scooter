@@ -104,6 +104,7 @@ import { ensureGooseConfig } from "./agent/gooseConfig.js";
 import { catalogFromEnv, availableIds, contextLimitOf, modelAllowedFor, defaultFor, type ModelCatalog } from "./agent/models.js";
 import { createJobManager, noticeTail, type JobManager, type JobStatus, type JobRegistry } from "./session/jobManager.js";
 import { createPgJobStore } from "./session/jobStore.js";
+import { notificationPriority } from "./notify/deliver.js";
 import { createNotificationBus } from "./notify/bus.js";
 import { createMemoryNotificationStore } from "./notify/memoryStore.js";
 import { createPgNotificationStore } from "./notify/pgStore.js";
@@ -1875,7 +1876,7 @@ export async function main(
   };
   const bus = createNotificationBus({
     store: notifyStore,
-    deliverTurn: (id, text, source, ids) =>
+    deliverTurn: (id, text, source, ids, interrupt) =>
       new Promise<boolean>((resolve) => {
         const waiting = awaitingPersist.get(id) ?? new Set();
         awaitingPersist.set(id, waiting);
@@ -1890,7 +1891,7 @@ export async function main(
         waiting.add(onCarried);
         // By run end the turn has persisted or never will.
         void sessions
-          .prompt(id as SessionId, text, undefined, PRIORITY_INTERRUPT, "thinking", undefined, undefined, source, ids)
+          .prompt(id as SessionId, text, undefined, ...notificationPriority(interrupt), undefined, undefined, source, ids)
           .catch((e) => hostLog.errorWith("notification delivery failed", e, { conversation_id: id }))
           .then(() => store.flush?.(id as SessionId))
           .catch(() => {})

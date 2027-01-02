@@ -31,6 +31,7 @@ const toSub = (r: SubRow): Subscription => ({
   kind: r.kind as Subscription["kind"],
   filter: (r.filter ?? {}) as Record<string, string>,
   delivery: r.delivery as Subscription["delivery"],
+  ...(r.interrupt ? { interrupt: true } : {}),
   once: r.once,
   createdBy: r.createdBy as Subscription["createdBy"],
   createdAt: Number(r.createdAt),
@@ -51,6 +52,7 @@ const toNote = (r: NoteRow): Notification => ({
   data: (r.data ?? {}) as Record<string, unknown>,
   ...(r.authoredBy == null ? {} : { authoredBy: r.authoredBy as Notification["authoredBy"] }),
   delivery: r.delivery as Delivery,
+  ...(r.interrupt ? { interrupt: true } : {}),
   createdAt: Number(r.createdAt),
   ...(r.deliveredAt == null ? {} : { deliveredAt: Number(r.deliveredAt) }),
   ...(r.seenAt == null ? {} : { seenAt: Number(r.seenAt) }),
@@ -153,6 +155,7 @@ export function createPgNotificationStore(config: { dsn?: string; db?: NodePgDat
                 data: ev.data ?? {},
                 authoredBy: ev.authoredBy ?? null,
                 delivery: sub.deadlineAt !== undefined ? "wake" : (sub.delivery as Delivery),
+                interrupt: sub.interrupt ?? false,
                 dedupeKey: ev.dedupeKey ?? null,
                 createdAt: now,
               })
@@ -180,6 +183,7 @@ export function createPgNotificationStore(config: { dsn?: string; db?: NodePgDat
           kind: input.kind,
           filter: input.filter,
           delivery: input.delivery,
+          interrupt: input.interrupt ?? false,
           once: input.once,
           createdBy: input.createdBy,
           createdAt: now,
@@ -190,6 +194,7 @@ export function createPgNotificationStore(config: { dsn?: string; db?: NodePgDat
           target: [subsT.conversationId, subsT.topic, subsT.resource, subsT.filter],
           set: {
             delivery: input.delivery,
+            interrupt: input.interrupt ?? false,
             once: input.once,
             expiresAt: input.expiresAt ?? null,
             ...(input.deadlineAt === undefined ? {} : { deadlineAt: input.deadlineAt }),
@@ -260,6 +265,7 @@ export function createPgNotificationStore(config: { dsn?: string; db?: NodePgDat
           data: n.data,
           authoredBy: n.authoredBy ?? null,
           delivery: n.delivery,
+          interrupt: n.interrupt ?? false,
           createdAt: n.createdAt,
         })
         .returning();

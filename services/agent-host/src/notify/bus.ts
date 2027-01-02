@@ -12,8 +12,9 @@ export const RETENTION_MS = 7 * 24 * 3_600_000;
 
 export interface BusDeps {
   store: NotificationStore;
-  /** Start a turn carrying `ids` synchronously; resolves whether it persisted. */
-  deliverTurn(conversationId: string, text: string, source: string, ids: number[]): Promise<boolean>;
+  /** Start a turn carrying `ids` synchronously; resolves whether it persisted.
+   *  `interrupt` pre-empts the running turn; otherwise the turn queues behind it. */
+  deliverTurn(conversationId: string, text: string, source: string, ids: number[], interrupt: boolean): Promise<boolean>;
   /** Conversations this replica owns and may deliver to. */
   ownedConversations(): string[];
   /** Taint the conversation with quoted text's authors; throws on failure. */
@@ -115,7 +116,7 @@ export function createNotificationBus(deps: BusDeps): NotificationBus {
       delivering.add(conversationId);
       let persisted: Promise<boolean>;
       try {
-        persisted = deps.deliverTurn(conversationId, renderBatch(notes), batchSource(notes), ids);
+        persisted = deps.deliverTurn(conversationId, renderBatch(notes), batchSource(notes), ids, notes.some((n) => n.interrupt));
       } finally {
         delivering.delete(conversationId);
       }
